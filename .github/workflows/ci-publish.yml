@@ -27,7 +27,7 @@ jobs:
         run: node --check app/static/app.js
 
       - name: Run pytest
-        run: pytest -v
+        run: python -m pytest -v
 
   docker-publish:
     name: Build & Push Multi-Arch Image to GHCR
