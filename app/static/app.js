@@ -1,0 +1,624 @@
+(() => {
+  const state = {
+    repos: [],
+    jobs: [],
+    discovery: { containers: [], stacks: [] },
+    editingJobId: null,
+  };
+
+  // Theme setup
+  const root = document.documentElement;
+  const savedTheme = localStorage.getItem("lanterna-theme") || "light";
+  root.setAttribute("data-theme", savedTheme);
+  document.getElementById("theme-btn")?.addEventListener("click", () => {
+    const next = root.getAttribute("data-theme") === "dark" ? "light" : "dark";
+    root.setAttribute("data-theme", next);
+    localStorage.setItem("lanterna-theme", next);
+  });
+
+  function showToast(msg) {
+    const t = document.getElementById("toast");
+    if (!t) return;
+    t.textContent = msg;
+    t.hidden = false;
+    clearTimeout(t._timer);
+    t._timer = setTimeout(() => {
+      t.hidden = true;
+    }, 3800);
+  }
+
+  async function api(path, options = {}) {
+    const res = await fetch(path, {
+      headers: { "Content-Type": "application/json", ...(options.headers || {}) },
+      ...options,
+    });
+    if (res.status === 401 && path !== "/api/auth/login") {
+      showLogin();
+      throw new Error("Non autenticato");
+    }
+    const data = await res.json().catch(() => ({}));
+    if (!res.ok) {
+      throw new Error(data.detail || "Errore richiesta API");
+    }
+    return data;
+  }
+
+  function fmtDate(iso) {
+    if (!iso) return "—";
+    const d = new Date(iso);
+    return Number.isNaN(d.getTime())
+      ? iso
+      : d.toLocaleString("it-IT", { dateStyle: "short", timeStyle: "short" });
+  }
+
+  function esc(str) {
+    const div = document.createElement("div");
+    div.textContent = str == null ? "" : String(str);
+    return div.innerHTML;
+  }
+
+  // ---- Auth Flow ----
+  const loginScreen = document.getElementById("login-screen");
+  const appShell = document.getElementById("app-shell");
+
+  function showLogin() {
+    appShell.hidden = true;
+    loginScreen.hidden = false;
+  }
+
+  async function bootstrap() {
+    try {
+      const me = await api("/api/auth/me");
+      if (!me.authenticated) {
+        showLogin();
+        return;
+      }
+      loginScreen.hidden = true;
+      appShell.hidden = false;
+      document.getElementById("current-username").textContent = me.username || "admin";
+      document.getElementById("default-pass-warning").hidden = !me.default_password_active;
+      document.getElementById("logout-btn").hidden = me.auth_mode !== "builtin";
+      await Promise.all([loadDashboard(), loadDiscovery(), loadRepositories(), loadJobs()]);
+    } catch {
+      showLogin();
+    }
+  }
+
+  document.getElementById("login-form")?.addEventListener("submit", async (e) => {
+    e.preventDefault();
+    const errEl = document.getElementById("login-error");
+    errEl.hidden = true;
+    try {
+      await api("/api/auth/login", {
+        method: "POST",
+        body: JSON.stringify({
+          username: document.getElementById("login-user").value,
+          password: document.getElementById("login-pass").value,
+        }),
+      });
+      await bootstrap();
+    } catch (err) {
+      errEl.textContent = err.message;
+      errEl.hidden = false;
+    }
+  });
+
+  document.getElementById("logout-btn")?.addEventListener("click", async () => {
+    await api("/api/auth/logout", { method: "POST" });
+    showLogin();
+  });
+
+  // ---- Navigation ----
+  function switchView(viewName) {
+    document.querySelectorAll(".view").forEach((v) => {
+      v.hidden = v.id !== `view-${viewName}`;
+    });
+    document.querySelectorAll(".nav-item").forEach((btn) => {
+      btn.classList.toggle("active", btn.dataset.view === viewName);
+    });
+    if (viewName === "dashboard") loadDashboard();
+    if (viewName === "jobs") loadJobs();
+    if (viewName === "repositories") loadRepositories();
+    if (viewName === "containers") loadDiscovery();
+    if (viewName === "runs") loadRuns();
+    if (viewName === "snapshots") populateSnapshotRepoSelect();
+  }
+
+  document.querySelectorAll(".nav-item").forEach((btn) => {
+    btn.addEventListener("click", () => switchView(btn.dataset.view));
+  });
+  document.querySelectorAll("[data-goto]").forEach((btn) => {
+    btn.addEventListener("click", () => switchView(btn.dataset.goto));
+  });
+
+  // ---- Dashboard ----
+  async function loadDashboard() {
+    const d = await api("/api/dashboard");
+    document.getElementById("app-version").textContent = `v${d.version}`;
+    const dockerPill = document.getElementById("docker-pill");
+    if (d.docker.connected) {
+      dockerPill.textContent = `Docker v${d.docker.server_version} attivo`;
+      dockerPill.className = "status-pill ok";
+    } else {
+      dockerPill.textContent = "Socket Docker non connesso";
+      dockerPill.className = "status-pill err";
+    }
+    document.getElementById("restic-pill").textContent = d.restic_version.split("\n")[0];
+    document.getElementById("kpi-containers").textContent = `${d.docker.containers_running} / ${d.docker.containers_total}`;
+    document.getElementById("kpi-host").textContent = d.docker.host_name || "nodo locale";
+    document.getElementById("kpi-repos").textContent = String(d.counts.repositories);
+    document.getElementById("kpi-jobs").textContent = `${d.counts.jobs_enabled} attivi`;
+    document.getElementById("kpi-tz").textContent = d.timezone;
+    document.getElementById("kpi-runs").textContent = `${d.counts.recent_success} OK`;
+    document.getElementById("kpi-failed").textContent = `${d.counts.recent_failed} errori recenti`;
+
+    // Upcoming jobs
+    const upEl = document.getElementById("dash-upcoming");
+    const enabledJobs = d.jobs.filter((j) => j.enabled);
+    if (enabledJobs.length === 0) {
+      upEl.innerHTML = '<div class="empty-state">Nessun job schedulato attivo.</div>';
+    } else {
+      upEl.innerHTML = `<table><thead><tr><th>Job</th><th>Cron</th><th>Prossima esecuzione</th></tr></thead><tbody>${enabledJobs
+        .map(
+          (j) =>
+            `<tr><td><strong>${esc(j.name)}</strong></td><td class="mono">${esc(j.cron_expr)}</td><td>${fmtDate(
+              j.next_run_at
+            )}</td></tr>`
+        )
+        .join("")}</tbody></table>`;
+    }
+
+    // Recent runs
+    const rrEl = document.getElementById("dash-recent-runs");
+    if (d.recent_runs.length === 0) {
+      rrEl.innerHTML = '<div class="empty-state">Nessun backup ancora eseguito.</div>';
+    } else {
+      rrEl.innerHTML = `<table><thead><tr><th>Job</th><th>Stato</th><th>Data</th><th></th></tr></thead><tbody>${d.recent_runs
+        .slice(0, 6)
+        .map(
+          (r) =>
+            `<tr><td><strong>${esc(r.job_name)}</strong></td><td><span class="status-pill ${
+              r.status === "success" ? "ok" : r.status === "failed" ? "err" : ""
+            }">${esc(r.status)}</span></td><td>${fmtDate(
+              r.started_at
+            )}</td><td><button class="btn btn-sm btn-outline" data-log-id="${r.id}">Log</button></td></tr>`
+        )
+        .join("")}</tbody></table>`;
+    }
+  }
+
+  // ---- Docker Discovery ----
+  async function loadDiscovery() {
+    const data = await api("/api/docker/discovery");
+    state.discovery = data;
+    const box = document.getElementById("containers-table");
+    if (!data.connected) {
+      box.innerHTML = `<div class="empty-state">Socket Docker non raggiungibile: ${esc(data.error || "")}</div>`;
+      return;
+    }
+    if (data.containers.length === 0) {
+      box.innerHTML = '<div class="empty-state">Nessun container rilevato sul nodo.</div>';
+      return;
+    }
+    box.innerHTML = `<div class="table-wrap"><table><thead><tr><th>Container</th><th>Stack Compose</th><th>Immagine</th><th>Stato</th><th>Volumi / Mount persistenti</th></tr></thead><tbody>${data.containers
+      .map(
+        (c) => `<tr>
+          <td><strong>${esc(c.name)}</strong> ${c.skipped ? '<span class="mono muted">(escluso)</span>' : ""}</td>
+          <td class="mono">${esc(c.stack || "—")}</td>
+          <td class="mono">${esc(c.image)}</td>
+          <td><span class="status-pill ${c.status === "running" ? "ok" : ""}">${esc(c.status)}</span></td>
+          <td class="mono">${
+            c.mounts.length
+              ? c.mounts.map((m) => `${esc(m.destination)} (${esc(m.type)})`).join("<br/>")
+              : '<span class="muted">Nessun volume dati</span>'
+          }</td>
+        </tr>`
+      )
+      .join("")}</tbody></table></div>`;
+  }
+
+  document.getElementById("refresh-docker-btn")?.addEventListener("click", loadDiscovery);
+
+  // ---- Repositories ----
+  async function loadRepositories() {
+    state.repos = await api("/api/repositories");
+    const grid = document.getElementById("repos-list");
+    if (state.repos.length === 0) {
+      grid.innerHTML =
+        '<div class="card empty-state">Nessun repository configurato. Crea un repository Locale o S3 per iniziare.</div>';
+      return;
+    }
+    grid.innerHTML = state.repos
+      .map(
+        (r) => `<article class="card repo-item">
+        <div class="repo-head">
+          <div>
+            <span class="eyebrow">${r.repo_type === "s3" ? "S3 Object Storage" : "Storage Locale / NFS"}</span>
+            <h3>${esc(r.name)}</h3>
+          </div>
+          <span class="status-pill ${r.status === "ready" ? "ok" : r.status === "error" ? "err" : ""}">${esc(
+          r.status
+        )}</span>
+        </div>
+        <p class="mono muted" style="word-break:break-all;margin-bottom:0.5rem;">${esc(r.uri)}</p>
+        <p class="muted">Job collegati: <strong>${r.jobs_count || 0}</strong> &middot; Verifica: ${fmtDate(
+          r.last_checked_at
+        )}</p>
+        <div class="item-actions">
+          <button class="btn btn-sm btn-outline" data-repo-init="${r.id}">Inizializza / Testa</button>
+          <button class="btn btn-sm btn-outline" data-repo-check="${r.id}">Check Integrità</button>
+          <button class="btn btn-sm btn-outline" data-repo-snaps="${r.id}">Snapshot</button>
+          <button class="btn btn-sm btn-danger" data-repo-del="${r.id}">Elimina</button>
+        </div>
+      </article>`
+      )
+      .join("");
+  }
+
+  document.getElementById("new-repo-btn")?.addEventListener("click", () => {
+    document.getElementById("repo-form").reset();
+    document.getElementById("s3-fields").hidden = true;
+    document.getElementById("repo-modal").hidden = false;
+  });
+
+  document.getElementById("repo-type")?.addEventListener("change", (e) => {
+    const isS3 = e.target.value === "s3";
+    document.getElementById("s3-fields").hidden = !isS3;
+    document.getElementById("repo-uri-label").textContent = isS3 ? "Endpoint / Bucket URI S3 *" : "Percorso nel container *";
+    document.getElementById("repo-uri").placeholder = isS3
+      ? "s3:https://s3.eu-west-1.amazonaws.com/bucket/lanterna"
+      : "/backups/homelab";
+  });
+
+  document.getElementById("repo-form")?.addEventListener("submit", async (e) => {
+    e.preventDefault();
+    try {
+      const created = await api("/api/repositories", {
+        method: "POST",
+        body: JSON.stringify({
+          name: document.getElementById("repo-name").value,
+          repo_type: document.getElementById("repo-type").value,
+          uri: document.getElementById("repo-uri").value,
+          s3_access_key: document.getElementById("repo-s3-access").value,
+          s3_secret_key: document.getElementById("repo-s3-secret").value,
+          s3_region: document.getElementById("repo-s3-region").value,
+          restic_password: document.getElementById("repo-pass").value,
+          auto_init: document.getElementById("repo-auto-init").checked,
+        }),
+      });
+      document.getElementById("repo-modal").hidden = true;
+      showToast(created.message || "Repository creato.");
+      await loadRepositories();
+    } catch (err) {
+      alert(err.message);
+    }
+  });
+
+  document.getElementById("repos-list")?.addEventListener("click", async (e) => {
+    const initId = e.target.dataset.repoInit;
+    const checkId = e.target.dataset.repoCheck;
+    const snapsId = e.target.dataset.repoSnaps;
+    const delId = e.target.dataset.repoDel;
+
+    try {
+      if (initId) {
+        showToast("Connessione e inizializzazione in corso...");
+        const r = await api(`/api/repositories/${initId}/init`, { method: "POST" });
+        showToast(r.message);
+        await loadRepositories();
+      } else if (checkId) {
+        showToast("Verifica integrità Restic in corso...");
+        const r = await api(`/api/repositories/${checkId}/check`, { method: "POST" });
+        showToast(r.message);
+      } else if (snapsId) {
+        switchView("snapshots");
+        document.getElementById("snap-repo-select").value = snapsId;
+        await loadSnapshotsForSelectedRepo();
+      } else if (delId && confirm("Eliminare la configurazione di questo repository da Lanterna?")) {
+        await api(`/api/repositories/${delId}`, { method: "DELETE" });
+        showToast("Repository rimosso.");
+        await loadRepositories();
+      }
+    } catch (err) {
+      alert(err.message);
+    }
+  });
+
+  // ---- Jobs & Cron Scheduler ----
+  async function loadJobs() {
+    state.jobs = await api("/api/jobs");
+    const box = document.getElementById("jobs-list");
+    if (state.jobs.length === 0) {
+      box.innerHTML =
+        '<div class="card empty-state">Nessun job di backup configurato. Clicca "+ Nuovo Job di Backup" per schedulare la tua prima protezione.</div>';
+      return;
+    }
+    box.innerHTML = state.jobs
+      .map(
+        (j) => `<article class="card job-item">
+        <div class="job-head">
+          <div>
+            <span class="eyebrow">${esc(j.repository_name || "Repository")} &middot; ${
+          j.consistency_mode === "stop" ? "Stop & Snapshot" : "Hot Backup"
+        }</span>
+            <h3>${esc(j.name)}</h3>
+          </div>
+          <span class="status-pill ${j.enabled ? "ok" : ""}">${j.enabled ? "Attivo" : "In pausa"}</span>
+        </div>
+        <p class="muted">
+          <strong>Target (${esc(j.selection_mode)}):</strong> ${
+          j.selection_mode === "all" ? "Tutti i container" : esc(j.targets.join(", "))
+        }
+        </p>
+        <p class="muted mono" style="margin-top:0.25rem;">
+          Cron: <strong>${esc(j.cron_expr)}</strong> &middot; Prossima: ${fmtDate(j.next_run_at)} &middot; Ultimo esito: ${esc(
+          j.last_status || "mai eseguito"
+        )}
+        </p>
+        <div class="item-actions">
+          <button class="btn btn-sm btn-primary" data-job-run="${j.id}">▶ Esegui Ora</button>
+          <button class="btn btn-sm btn-outline" data-job-toggle="${j.id}">${j.enabled ? "Metti in pausa" : "Attiva"}</button>
+          <button class="btn btn-sm btn-outline" data-job-edit="${j.id}">Modifica</button>
+          <button class="btn btn-sm btn-danger" data-job-del="${j.id}">Elimina</button>
+        </div>
+      </article>`
+      )
+      .join("");
+  }
+
+  function renderJobTargetsChecklist(mode, selected = []) {
+    const box = document.getElementById("job-targets-box");
+    const list = document.getElementById("job-targets-list");
+    if (mode === "all") {
+      box.hidden = true;
+      return;
+    }
+    box.hidden = false;
+    const selSet = new Set(selected);
+    const items =
+      mode === "stacks"
+        ? state.discovery.stacks.map((s) => ({ val: s.name, label: `${s.name} (${s.containers_count} container)` }))
+        : state.discovery.containers
+            .filter((c) => !c.skipped)
+            .map((c) => ({ val: c.name, label: `${c.name} (${c.mounts_count} vol)` }));
+
+    if (items.length === 0) {
+      list.innerHTML = '<span class="muted">Nessun elemento rilevato su Docker.</span>';
+      return;
+    }
+    list.innerHTML = items
+      .map(
+        (it) => `<label class="checkbox-row" style="margin:0;">
+        <input type="checkbox" name="job-target-item" value="${esc(it.val)}" ${selSet.has(it.val) ? "checked" : ""} />
+        <span>${esc(it.label)}</span>
+      </label>`
+      )
+      .join("");
+  }
+
+  function openJobModal(job = null) {
+    if (state.repos.length === 0) {
+      alert("Configura prima almeno un Repository (Locale o S3) prima di creare un Job.");
+      switchView("repositories");
+      return;
+    }
+    state.editingJobId = job ? job.id : null;
+    document.getElementById("job-modal-title").textContent = job ? `Modifica Job: ${job.name}` : "Nuovo Job di Backup";
+    document.getElementById("job-repo").innerHTML = state.repos
+      .map((r) => `<option value="${r.id}">${esc(r.name)} (${r.repo_type.toUpperCase()})</option>`)
+      .join("");
+
+    document.getElementById("job-name").value = job ? job.name : "";
+    document.getElementById("job-repo").value = job ? String(job.repository_id) : String(state.repos[0].id);
+    document.getElementById("job-sel-mode").value = job ? job.selection_mode : "stacks";
+    document.getElementById("job-consistency").value = job ? job.consistency_mode : "hot";
+    document.getElementById("job-cron").value = job ? job.cron_expr : "0 2 * * *";
+    document.getElementById("job-keep-last").value = job ? job.keep_last : 7;
+    document.getElementById("job-keep-daily").value = job ? job.keep_daily : 7;
+    document.getElementById("job-keep-weekly").value = job ? job.keep_weekly : 4;
+    document.getElementById("job-keep-monthly").value = job ? job.keep_monthly : 6;
+    document.getElementById("job-prune").checked = job ? job.prune_after : true;
+
+    renderJobTargetsChecklist(document.getElementById("job-sel-mode").value, job ? job.targets : []);
+    document.getElementById("job-modal").hidden = false;
+  }
+
+  document.getElementById("new-job-btn")?.addEventListener("click", async () => {
+    await Promise.all([loadRepositories(), loadDiscovery()]);
+    openJobModal(null);
+  });
+
+  document.getElementById("job-sel-mode")?.addEventListener("change", (e) => {
+    renderJobTargetsChecklist(e.target.value, []);
+  });
+
+  document.getElementById("job-cron-preset")?.addEventListener("change", (e) => {
+    if (e.target.value !== "custom") {
+      document.getElementById("job-cron").value = e.target.value;
+    }
+  });
+
+  document.getElementById("job-form")?.addEventListener("submit", async (e) => {
+    e.preventDefault();
+    const mode = document.getElementById("job-sel-mode").value;
+    const targets =
+      mode === "all"
+        ? []
+        : Array.from(document.querySelectorAll('input[name="job-target-item"]:checked')).map((el) => el.value);
+
+    const payload = {
+      name: document.getElementById("job-name").value,
+      repository_id: Number(document.getElementById("job-repo").value),
+      selection_mode: mode,
+      targets,
+      consistency_mode: document.getElementById("job-consistency").value,
+      cron_expr: document.getElementById("job-cron").value,
+      enabled: true,
+      keep_last: Number(document.getElementById("job-keep-last").value),
+      keep_daily: Number(document.getElementById("job-keep-daily").value),
+      keep_weekly: Number(document.getElementById("job-keep-weekly").value),
+      keep_monthly: Number(document.getElementById("job-keep-monthly").value),
+      prune_after: document.getElementById("job-prune").checked,
+    };
+
+    try {
+      if (state.editingJobId) {
+        await api(`/api/jobs/${state.editingJobId}`, { method: "PUT", body: JSON.stringify(payload) });
+        showToast("Job aggiornato.");
+      } else {
+        await api("/api/jobs", { method: "POST", body: JSON.stringify(payload) });
+        showToast("Job creato e schedulato.");
+      }
+      document.getElementById("job-modal").hidden = true;
+      await loadJobs();
+    } catch (err) {
+      alert(err.message);
+    }
+  });
+
+  document.getElementById("jobs-list")?.addEventListener("click", async (e) => {
+    const runId = e.target.dataset.jobRun;
+    const togId = e.target.dataset.jobToggle;
+    const editId = e.target.dataset.jobEdit;
+    const delId = e.target.dataset.jobDel;
+
+    try {
+      if (runId) {
+        const res = await api(`/api/jobs/${runId}/run`, { method: "POST" });
+        showToast(res.message);
+        setTimeout(loadJobs, 1500);
+      } else if (togId) {
+        await api(`/api/jobs/${togId}/toggle`, { method: "POST" });
+        await loadJobs();
+      } else if (editId) {
+        await loadDiscovery();
+        const job = state.jobs.find((j) => String(j.id) === String(editId));
+        if (job) openJobModal(job);
+      } else if (delId && confirm("Eliminare questo job schedulato?")) {
+        await api(`/api/jobs/${delId}`, { method: "DELETE" });
+        showToast("Job eliminato.");
+        await loadJobs();
+      }
+    } catch (err) {
+      alert(err.message);
+    }
+  });
+
+  // ---- Snapshots & Restore ----
+  async function populateSnapshotRepoSelect() {
+    await loadRepositories();
+    const sel = document.getElementById("snap-repo-select");
+    if (state.repos.length === 0) {
+      sel.innerHTML = '<option value="">Nessun repository</option>';
+      document.getElementById("snapshots-table").innerHTML =
+        '<div class="empty-state">Aggiungi prima un repository per visualizzare gli snapshot.</div>';
+      return;
+    }
+    const prev = sel.value;
+    sel.innerHTML = state.repos.map((r) => `<option value="${r.id}">${esc(r.name)}</option>`).join("");
+    if (prev && state.repos.some((r) => String(r.id) === String(prev))) {
+      sel.value = prev;
+    }
+    await loadSnapshotsForSelectedRepo();
+  }
+
+  async function loadSnapshotsForSelectedRepo() {
+    const repoId = document.getElementById("snap-repo-select").value;
+    const box = document.getElementById("snapshots-table");
+    if (!repoId) return;
+    box.innerHTML = '<div class="empty-state">Lettura snapshot cifrati da Restic...</div>';
+    try {
+      const snaps = await api(`/api/repositories/${repoId}/snapshots`);
+      if (snaps.length === 0) {
+        box.innerHTML = '<div class="empty-state">Nessuno snapshot presente in questo repository.</div>';
+        return;
+      }
+      box.innerHTML = `<div class="table-wrap"><table><thead><tr><th>Snapshot ID</th><th>Data</th><th>Tag / Container</th><th>Azioni</th></tr></thead><tbody>${snaps
+        .map(
+          (s) => `<tr>
+          <td class="mono"><strong>${esc((s.short_id || s.id || "").slice(0, 8))}</strong></td>
+          <td>${fmtDate(s.time)}</td>
+          <td class="mono">${esc((s.tags || []).join(", "))}</td>
+          <td>
+            <a class="btn btn-sm btn-outline" href="/api/repositories/${repoId}/snapshots/${encodeURIComponent(
+            s.short_id || s.id
+          )}/download">Scarica .tar</a>
+            <button class="btn btn-sm btn-primary" data-restore-snap="${esc(
+              s.short_id || s.id
+            )}" data-restore-repo="${repoId}">Ripristina</button>
+          </td>
+        </tr>`
+        )
+        .join("")}</tbody></table></div>`;
+    } catch (err) {
+      box.innerHTML = `<div class="empty-state">${esc(err.message)}</div>`;
+    }
+  }
+
+  document.getElementById("snap-repo-select")?.addEventListener("change", loadSnapshotsForSelectedRepo);
+  document.getElementById("refresh-snaps-btn")?.addEventListener("click", loadSnapshotsForSelectedRepo);
+
+  document.getElementById("snapshots-table")?.addEventListener("click", async (e) => {
+    const snapId = e.target.dataset.restoreSnap;
+    const repoId = e.target.dataset.restoreRepo;
+    if (!snapId || !repoId) return;
+    const targetPath = prompt("Percorso nel container in cui estrarre lo snapshot:", "/restore");
+    if (!targetPath) return;
+    try {
+      showToast("Ripristino snapshot in corso...");
+      const res = await api(`/api/repositories/${repoId}/snapshots/${snapId}/restore`, {
+        method: "POST",
+        body: JSON.stringify({ target_path: targetPath }),
+      });
+      showToast(res.message);
+    } catch (err) {
+      alert(err.message);
+    }
+  });
+
+  // ---- Runs & Log Viewer ----
+  async function loadRuns() {
+    const runs = await api("/api/runs");
+    const box = document.getElementById("runs-table");
+    if (runs.length === 0) {
+      box.innerHTML = '<div class="empty-state">Nessuna esecuzione registrata.</div>';
+      return;
+    }
+    box.innerHTML = `<div class="table-wrap"><table><thead><tr><th>#</th><th>Job</th><th>Repository</th><th>Trigger</th><th>Stato</th><th>Inizio</th><th>Durata</th><th>Snapshot</th><th></th></tr></thead><tbody>${runs
+      .map(
+        (r) => `<tr>
+        <td class="mono">#${r.id}</td>
+        <td><strong>${esc(r.job_name)}</strong></td>
+        <td>${esc(r.repository_name || "—")}</td>
+        <td class="mono">${esc(r.trigger_type)}</td>
+        <td><span class="status-pill ${r.status === "success" ? "ok" : r.status === "failed" ? "err" : ""}">${esc(
+          r.status
+        )}</span></td>
+        <td>${fmtDate(r.started_at)}</td>
+        <td class="mono">${r.duration_sec != null ? `${r.duration_sec}s` : "..."}</td>
+        <td class="mono">${esc((r.snapshot_id || "—").slice(0, 8))}</td>
+        <td><button class="btn btn-sm btn-outline" data-log-id="${r.id}">Vedi Log</button></td>
+      </tr>`
+      )
+      .join("")}</tbody></table></div>`;
+  }
+
+  document.getElementById("refresh-runs-btn")?.addEventListener("click", loadRuns);
+
+  document.body.addEventListener("click", async (e) => {
+    const closeId = e.target.dataset.close;
+    if (closeId) {
+      document.getElementById(closeId).hidden = true;
+      return;
+    }
+    const logId = e.target.dataset.logId;
+    if (logId) {
+      const run = await api(`/api/runs/${logId}`);
+      document.getElementById("log-modal-title").textContent = `Log #${run.id} — ${run.job_name} (${run.status})`;
+      document.getElementById("log-modal-pre").textContent = run.log_output || "Nessun output disponibile.";
+      document.getElementById("log-modal").hidden = false;
+    }
+  });
+
+  bootstrap();
+})();

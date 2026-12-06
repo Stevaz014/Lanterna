@@ -1,0 +1,184 @@
+from __future__ import annotations
+
+import json
+import os
+import shutil
+import subprocess
+from pathlib import Path
+from typing import Any, Iterator
+
+from app.crypto import SecretVault
+
+
+class ResticError(RuntimeError):
+    pass
+
+
+class ResticService:
+    def __init__(self, restic_bin: str, vault: SecretVault) -> None:
+        self.restic_bin = restic_bin
+        self.vault = vault
+
+    def get_version(self) -> str:
+        resolved = shutil.which(self.restic_bin)
+        if not resolved:
+            return "non installato"
+        proc = subprocess.run([resolved, "version"], capture_output=True, text=True, timeout=10)
+        return proc.stdout.strip() if proc.returncode == 0 else "errore"
+
+    def _build_env(self, repo: dict[str, Any]) -> dict[str, str]:
+        env = os.environ.copy()
+        env["RESTIC_REPOSITORY"] = repo["uri"]
+        env["RESTIC_PASSWORD"] = self.vault.decrypt(repo["restic_password_enc"])
+
+        if repo["repo_type"] == "s3":
+            env["AWS_ACCESS_KEY_ID"] = repo.get("s3_access_key", "")
+            env["AWS_SECRET_ACCESS_KEY"] = self.vault.decrypt(repo.get("s3_secret_key_enc", ""))
+            if repo.get("s3_region"):
+                env["AWS_DEFAULT_REGION"] = repo["s3_region"]
+
+        return env
+
+    def _run(self, repo: dict[str, Any], args: list[str], timeout: int = 1800) -> subprocess.CompletedProcess[str]:
+        cmd = [self.restic_bin, *args]
+        try:
+            return subprocess.run(
+                cmd,
+                env=self._build_env(repo),
+                capture_output=True,
+                text=True,
+                timeout=timeout,
+            )
+        except FileNotFoundError as exc:
+            raise ResticError(f"Binario '{self.restic_bin}' non trovato nel sistema.") from exc
+
+    def init_or_verify(self, repo: dict[str, Any]) -> str:
+        if repo["repo_type"] == "local":
+            Path(repo["uri"]).mkdir(parents=True, exist_ok=True)
+
+        probe = self._run(repo, ["snapshots", "--json", "--latest", "1"], timeout=60)
+        if probe.returncode == 0:
+            return "Repository Restic già inizializzato e raggiungibile."
+
+        init_proc = self._run(repo, ["init"], timeout=60)
+        if init_proc.returncode != 0:
+            err = (init_proc.stderr or init_proc.stdout).strip()
+            raise ResticError(f"Inizializzazione repository fallita: {err}")
+        return (init_proc.stdout or "Repository Restic inizializzato con successo.").strip()
+
+    def backup(
+        self,
+        repo: dict[str, Any],
+        paths: list[Path],
+        tags: list[str],
+        host_label: str = "lanterna",
+    ) -> tuple[str | None, str]:
+        args = ["backup", "--json", "--host", host_label]
+        for t in tags:
+            args.extend(["--tag", t])
+        args.extend(str(p) for p in paths)
+
+        proc = self._run(repo, args, timeout=3600)
+        if proc.returncode != 0:
+            err = (proc.stderr or proc.stdout).strip()
+            raise ResticError(f"Backup Restic fallito (exit {proc.returncode}): {err}")
+
+        snapshot_id: str | None = None
+        summary_lines: list[str] = []
+        for line in proc.stdout.splitlines():
+            line = line.strip()
+            if not line:
+                continue
+            try:
+                evt = json.loads(line)
+            except json.JSONDecodeError:
+                continue
+            if evt.get("message_type") == "summary":
+                snapshot_id = evt.get("snapshot_id")
+                added = evt.get("data_added", 0)
+                files_new = evt.get("files_new", 0)
+                files_changed = evt.get("files_changed", 0)
+                dur = round(float(evt.get("total_duration", 0.0)), 2)
+                summary_lines.append(
+                    f"Snapshot: {snapshot_id} | Dati aggiunti: {added} B | "
+                    f"File nuovi: {files_new}, modificati: {files_changed} | Durata Restic: {dur}s"
+                )
+
+        return snapshot_id, "\n".join(summary_lines) or "Backup completato."
+
+    def apply_retention(
+        self,
+        repo: dict[str, Any],
+        *,
+        job_tag: str,
+        keep_last: int,
+        keep_daily: int,
+        keep_weekly: int,
+        keep_monthly: int,
+        prune: bool,
+    ) -> str:
+        args = ["forget", "--tag", job_tag]
+        if keep_last > 0:
+            args.extend(["--keep-last", str(keep_last)])
+        if keep_daily > 0:
+            args.extend(["--keep-daily", str(keep_daily)])
+        if keep_weekly > 0:
+            args.extend(["--keep-weekly", str(keep_weekly)])
+        if keep_monthly > 0:
+            args.extend(["--keep-monthly", str(keep_monthly)])
+        if prune:
+            args.append("--prune")
+
+        proc = self._run(repo, args, timeout=1800)
+        if proc.returncode != 0:
+            err = (proc.stderr or proc.stdout).strip()
+            raise ResticError(f"Retention/Prune fallito: {err}")
+        return "Policy di retention applicata correttamente."
+
+    def list_snapshots(self, repo: dict[str, Any]) -> list[dict[str, Any]]:
+        proc = self._run(repo, ["snapshots", "--json"], timeout=90)
+        if proc.returncode != 0:
+            err = (proc.stderr or proc.stdout).strip()
+            raise ResticError(f"Impossibile leggere gli snapshot: {err}")
+        try:
+            items = json.loads(proc.stdout or "[]")
+        except json.JSONDecodeError:
+            items = []
+        if not isinstance(items, list):
+            return []
+        items.sort(key=lambda s: s.get("time", ""), reverse=True)
+        return items
+
+    def check_integrity(self, repo: dict[str, Any]) -> str:
+        proc = self._run(repo, ["check"], timeout=600)
+        if proc.returncode != 0:
+            err = (proc.stderr or proc.stdout).strip()
+            raise ResticError(f"Controllo integrità fallito: {err}")
+        return (proc.stdout or "Controllo integrità superato senza errori.").strip()
+
+    def restore_snapshot(self, repo: dict[str, Any], snapshot_id: str, target_dir: Path) -> str:
+        target_dir.mkdir(parents=True, exist_ok=True)
+        proc = self._run(repo, ["restore", snapshot_id, "--target", str(target_dir)], timeout=1800)
+        if proc.returncode != 0:
+            err = (proc.stderr or proc.stdout).strip()
+            raise ResticError(f"Ripristino snapshot fallito: {err}")
+        return f"Snapshot {snapshot_id} ripristinato in {target_dir}"
+
+    def stream_snapshot_archive(self, repo: dict[str, Any], snapshot_id: str) -> Iterator[bytes]:
+        cmd = [self.restic_bin, "dump", "--archive", "tar", snapshot_id, "/"]
+        proc = subprocess.Popen(
+            cmd,
+            env=self._build_env(repo),
+            stdout=subprocess.PIPE,
+            stderr=subprocess.PIPE,
+        )
+        assert proc.stdout is not None
+        try:
+            while True:
+                chunk = proc.stdout.read(65536)
+                if not chunk:
+                    break
+                yield chunk
+        finally:
+            proc.stdout.close()
+            proc.wait(timeout=15)

@@ -1,0 +1,30 @@
+services:
+  lanterna:
+    image: ghcr.io/stevaz014/lanterna:latest
+    # Per compilare localmente invece di usare GHCR, decommenta:
+    # build: .
+    container_name: lanterna
+    restart: unless-stopped
+    ports:
+      - "8090:8090"
+    environment:
+      TZ: ${TZ:-Europe/Rome}
+      AUTH_MODE: ${AUTH_MODE:-builtin}
+      ADMIN_USER: ${ADMIN_USER:-admin}
+      ADMIN_PASSWORD: ${ADMIN_PASSWORD:-cambia_questa_password}
+      LANTERNA_SECRET_KEY: ${LANTERNA_SECRET_KEY:-}
+    volumes:
+      # Socket Docker (necessario per discovery container e modalità Stop & Snapshot)
+      - /var/run/docker.sock:/var/run/docker.sock
+      # Accesso in sola lettura al filesystem host per backup incrementale diretto di volumi e bind mount
+      - /:/host/rootfs:ro
+      # Database SQLite e chiave di cifratura interna di Lanterna
+      - lanterna_data:/data
+      # Destinazione opzionale per repository Restic locali e ripristini
+      - ./backups:/backups
+      - ./restore:/restore
+    labels:
+      - "lanterna.skip=true"
+
+volumes:
+  lanterna_data:
