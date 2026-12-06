@@ -1,6 +1,10 @@
 from __future__ import annotations
 
+import os
+import tempfile
 from pathlib import Path
+
+os.environ.setdefault("LANTERNA_DATA_DIR", str(Path(tempfile.gettempdir()) / "lanterna-test-import"))
 
 from fastapi.testclient import TestClient
 
