@@ -622,6 +622,82 @@ tr:last-child td {
   font-size: 0.92rem;
 }
 
+/* Login watermark (La Lanterna di Genova) & flickering lantern */
+.login-overlay {
+  position: relative;
+  overflow: hidden;
+}
+
+.login-watermark {
+  position: absolute;
+  right: -30px;
+  bottom: -10px;
+  width: min(46vw, 440px);
+  opacity: 0.07;
+  pointer-events: none;
+  user-select: none;
+}
+
+[data-theme="dark"] .login-watermark {
+  opacity: 0.1;
+  filter: invert(1);
+}
+
+.login-card {
+  position: relative;
+  z-index: 1;
+}
+
+.login-lantern {
+  flex-shrink: 0;
+  filter: drop-shadow(0 6px 14px rgba(251, 191, 36, 0.25));
+}
+
+.lantern-flame {
+  transform-box: view-box;
+  transform-origin: 32px 40px;
+  animation: flame-flicker 2.4s ease-in-out infinite;
+}
+
+.lantern-glow {
+  animation: glow-pulse 2.4s ease-in-out infinite;
+}
+
+@keyframes flame-flicker {
+  0%, 100% { transform: scale(1, 1); }
+  25% { transform: scale(0.95, 1.06); }
+  50% { transform: scale(1.04, 0.96); }
+  75% { transform: scale(0.98, 1.03); }
+}
+
+@keyframes glow-pulse {
+  0%, 100% { opacity: 1; }
+  50% { opacity: 0.8; }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .lantern-flame,
+  .lantern-glow {
+    animation: none;
+  }
+}
+
+/* SVG icon buttons */
+.icon-btn {
+  display: grid;
+  place-items: center;
+}
+
+.icon-btn svg {
+  width: 16px;
+  height: 16px;
+}
+
+[data-theme="light"] .ico-sun,
+[data-theme="dark"] .ico-moon {
+  display: none;
+}
+
 @media (max-width: 980px) {
   .app-shell {
     grid-template-columns: 1fr;

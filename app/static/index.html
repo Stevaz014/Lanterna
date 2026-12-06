@@ -13,9 +13,42 @@
 <body>
   <!-- Login Screen (shown only when built-in auth requires login) -->
   <div id="login-screen" class="login-overlay" hidden>
+    <img src="/static/lighthouse-watermark.svg" class="login-watermark" alt="" aria-hidden="true" />
     <div class="login-card">
       <div class="login-brand">
-        <img src="/static/logo.svg" alt="Lanterna" width="48" height="48" />
+        <!-- Inline lantern so the flame can flicker -->
+        <svg class="login-lantern" width="56" height="56" viewBox="0 0 64 64" fill="none" role="img" aria-label="Lanterna">
+          <defs>
+            <radialGradient id="lg-glow" cx="50%" cy="58%" r="60%">
+              <stop offset="0%" stop-color="#FEF3C7"/>
+              <stop offset="45%" stop-color="#FBBF24" stop-opacity="0.85"/>
+              <stop offset="100%" stop-color="#B45309" stop-opacity="0.55"/>
+            </radialGradient>
+            <linearGradient id="lg-brass" x1="0" y1="0" x2="1" y2="0">
+              <stop offset="0%" stop-color="#9A6B1F"/>
+              <stop offset="50%" stop-color="#E7B85C"/>
+              <stop offset="100%" stop-color="#9A6B1F"/>
+            </linearGradient>
+            <linearGradient id="lg-flame" x1="0" y1="1" x2="0" y2="0">
+              <stop offset="0%" stop-color="#F97316"/>
+              <stop offset="60%" stop-color="#FBBF24"/>
+              <stop offset="100%" stop-color="#FFFBEB"/>
+            </linearGradient>
+          </defs>
+          <rect width="64" height="64" rx="16" fill="#0F2137"/>
+          <circle cx="32" cy="8.5" r="3.6" stroke="url(#lg-brass)" stroke-width="2"/>
+          <path d="M21 19C21 14.6 25.9 12 32 12C38.1 12 43 14.6 43 19H21Z" fill="url(#lg-brass)"/>
+          <rect x="19" y="18.5" width="26" height="3.5" rx="1.2" fill="url(#lg-brass)"/>
+          <rect class="lantern-glow" x="22" y="22" width="20" height="23" fill="url(#lg-glow)"/>
+          <path class="lantern-flame" d="M32 27C34.8 30.4 36 32.9 36 35.4C36 37.9 34.2 39.8 32 39.8C29.8 39.8 28 37.9 28 35.4C28 32.9 29.2 30.4 32 27Z" fill="url(#lg-flame)"/>
+          <rect x="30.6" y="39.6" width="2.8" height="3" rx="0.6" fill="#78350F"/>
+          <rect x="21" y="22" width="2.2" height="23" fill="url(#lg-brass)"/>
+          <rect x="40.8" y="22" width="2.2" height="23" fill="url(#lg-brass)"/>
+          <rect x="26.6" y="22" width="1.2" height="23" fill="#C9973F" fill-opacity="0.9"/>
+          <rect x="36.2" y="22" width="1.2" height="23" fill="#C9973F" fill-opacity="0.9"/>
+          <rect x="19" y="45" width="26" height="3.5" rx="1.2" fill="url(#lg-brass)"/>
+          <path d="M23 48.5H41L39 54H25L23 48.5Z" fill="url(#lg-brass)"/>
+        </svg>
         <div>
           <h1>Lanterna</h1>
           <p>Docker Container &amp; Volume Data Protection</p>
@@ -81,8 +114,13 @@
           <span id="current-username" class="mono">admin</span>
         </div>
         <div class="footer-btns">
-          <button type="button" id="theme-btn" class="icon-btn" title="Cambia tema chiaro/scuro" aria-label="Cambia tema">🌓</button>
-          <button type="button" id="logout-btn" class="icon-btn" title="Esci" aria-label="Logout">⇥</button>
+          <button type="button" id="theme-btn" class="icon-btn" title="Cambia tema chiaro/scuro" aria-label="Cambia tema">
+            <svg class="ico-moon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M21 12.79A9 9 0 1 1 11.21 3 7 7 0 0 0 21 12.79z"/></svg>
+            <svg class="ico-sun" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="4"/><path d="M12 2v2M12 20v2M4.93 4.93l1.41 1.41M17.66 17.66l1.41 1.41M2 12h2M20 12h2M6.34 17.66l-1.41 1.41M19.07 4.93l-1.41 1.41"/></svg>
+          </button>
+          <button type="button" id="logout-btn" class="icon-btn" title="Esci" aria-label="Logout">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M9 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h4"/><polyline points="16 17 21 12 16 7"/><line x1="21" y1="12" x2="9" y2="12"/></svg>
+          </button>
         </div>
       </div>
     </aside>

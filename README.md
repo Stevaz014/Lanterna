@@ -1,3 +1,7 @@
+<p align="center">
+  <img src="app/static/logo.svg" alt="Lanterna" width="104" />
+</p>
+
 # Lanterna
 
 [![CI & Publish Container](https://github.com/Stevaz014/Lanterna/actions/workflows/ci-publish.yml/badge.svg)](https://github.com/Stevaz014/Lanterna/actions/workflows/ci-publish.yml)

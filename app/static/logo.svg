@@ -1,15 +1,38 @@
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64" fill="none">
-  <rect width="64" height="64" rx="16" fill="#1E3A5F"/>
-  <!-- Light beams inspired by La Lanterna di Genova -->
-  <polygon points="32,17 58,9 58,23" fill="#FBBF24" fill-opacity="0.32"/>
-  <polygon points="32,17 6,9 6,23" fill="#38BDF8" fill-opacity="0.26"/>
-  <!-- Lantern dome & upper tower -->
-  <path d="M28 13C28 10.8 29.8 9 32 9C34.2 9 36 10.8 36 13H28Z" fill="#F8FAFC"/>
-  <rect x="29" y="13" width="6" height="7" rx="1" fill="#FBBF24"/>
-  <!-- Upper & lower stepped square tower of La Lanterna -->
-  <rect x="27" y="20" width="10" height="14" rx="1" fill="#F8FAFC"/>
-  <rect x="25.5" y="33" width="13" height="2.5" rx="1" fill="#93C5FD"/>
-  <rect x="25" y="35.5" width="14" height="16.5" rx="1.5" fill="#E2E8F0"/>
-  <!-- Rock promontory base -->
-  <path d="M16 55C19 51.5 24 51 32 51C40 51 45 51.5 48 55H16Z" fill="#64748B"/>
+  <defs>
+    <radialGradient id="glow" cx="50%" cy="58%" r="60%">
+      <stop offset="0%" stop-color="#FEF3C7"/>
+      <stop offset="45%" stop-color="#FBBF24" stop-opacity="0.85"/>
+      <stop offset="100%" stop-color="#B45309" stop-opacity="0.55"/>
+    </radialGradient>
+    <linearGradient id="brass" x1="0" y1="0" x2="1" y2="0">
+      <stop offset="0%" stop-color="#9A6B1F"/>
+      <stop offset="50%" stop-color="#E7B85C"/>
+      <stop offset="100%" stop-color="#9A6B1F"/>
+    </linearGradient>
+    <linearGradient id="flame" x1="0" y1="1" x2="0" y2="0">
+      <stop offset="0%" stop-color="#F97316"/>
+      <stop offset="60%" stop-color="#FBBF24"/>
+      <stop offset="100%" stop-color="#FFFBEB"/>
+    </linearGradient>
+  </defs>
+  <rect width="64" height="64" rx="16" fill="#0F2137"/>
+  <!-- Hanging ring -->
+  <circle cx="32" cy="8.5" r="3.6" stroke="url(#brass)" stroke-width="2"/>
+  <!-- Dome cap & top band -->
+  <path d="M21 19C21 14.6 25.9 12 32 12C38.1 12 43 14.6 43 19H21Z" fill="url(#brass)"/>
+  <rect x="19" y="18.5" width="26" height="3.5" rx="1.2" fill="url(#brass)"/>
+  <!-- Glowing glass -->
+  <rect x="22" y="22" width="20" height="23" fill="url(#glow)"/>
+  <!-- Flame & wick -->
+  <path d="M32 27C34.8 30.4 36 32.9 36 35.4C36 37.9 34.2 39.8 32 39.8C29.8 39.8 28 37.9 28 35.4C28 32.9 29.2 30.4 32 27Z" fill="url(#flame)"/>
+  <rect x="30.6" y="39.6" width="2.8" height="3" rx="0.6" fill="#78350F"/>
+  <!-- Brass cage -->
+  <rect x="21" y="22" width="2.2" height="23" fill="url(#brass)"/>
+  <rect x="40.8" y="22" width="2.2" height="23" fill="url(#brass)"/>
+  <rect x="26.6" y="22" width="1.2" height="23" fill="#C9973F" fill-opacity="0.9"/>
+  <rect x="36.2" y="22" width="1.2" height="23" fill="#C9973F" fill-opacity="0.9"/>
+  <!-- Bottom band & base -->
+  <rect x="19" y="45" width="26" height="3.5" rx="1.2" fill="url(#brass)"/>
+  <path d="M23 48.5H41L39 54H25L23 48.5Z" fill="url(#brass)"/>
 </svg>
