@@ -15,6 +15,7 @@ from app.config import Settings, get_settings
 from app.crypto import SecretVault
 from app.db import Database
 from app.docker_service import DockerService
+from app.notifications import NotificationError, NotificationService
 from app.restic_service import ResticError, ResticService
 from app.scheduler import BackupOrchestrator
 
@@ -57,17 +58,46 @@ class RestorePayload(BaseModel):
     target_path: str = Field(default="/restore", min_length=2)
 
 
+class NotificationSettingsPayload(BaseModel):
+    smtp_enabled: bool = False
+    smtp_host: str = ""
+    smtp_port: int = Field(default=587, ge=1, le=65535)
+    smtp_security: str = Field(default="starttls", pattern="^(starttls|ssl|none)$")
+    smtp_user: str = ""
+    smtp_password: str = ""
+    clear_smtp_password: bool = False
+    smtp_from: str = ""
+    smtp_to: str = ""
+    smtp_notify_on: str = Field(default="always", pattern="^(always|failure|success)$")
+
+    snmp_enabled: bool = False
+    snmp_host: str = ""
+    snmp_port: int = Field(default=162, ge=1, le=65535)
+    snmp_community: str = "public"
+    snmp_enterprise_oid: str = "1.3.6.1.4.1.99999.1"
+    snmp_notify_on: str = Field(default="always", pattern="^(always|failure|success)$")
+
+    zabbix_enabled: bool = False
+    zabbix_host: str = ""
+    zabbix_port: int = Field(default=10051, ge=1, le=65535)
+    zabbix_target_host: str = "lanterna"
+    zabbix_item_key: str = "lanterna.backup.status"
+    zabbix_notify_on: str = Field(default="always", pattern="^(always|failure|success)$")
+
+
 def create_app(custom_settings: Settings | None = None) -> FastAPI:
     settings = custom_settings or get_settings()
     vault = SecretVault(settings.secret_key)
     db = Database(settings.db_path)
     docker_svc = DockerService(settings.host_root)
     restic_svc = ResticService(settings.restic_bin, vault)
+    notification_svc = NotificationService(db, vault)
     orchestrator = BackupOrchestrator(
         settings=settings,
         db=db,
         docker_svc=docker_svc,
         restic_svc=restic_svc,
+        notification_svc=notification_svc,
     )
 
     @asynccontextmanager
@@ -89,12 +119,19 @@ def create_app(custom_settings: Settings | None = None) -> FastAPI:
     app.state.db = db
     app.state.docker_svc = docker_svc
     app.state.restic_svc = restic_svc
+    app.state.notification_svc = notification_svc
     app.state.orchestrator = orchestrator
 
     def _sanitize_repo(r: dict[str, Any]) -> dict[str, Any]:
         out = dict(r)
         out.pop("s3_secret_key_enc", None)
         out.pop("restic_password_enc", None)
+        return out
+
+    def _sanitize_notifications(cfg: dict[str, Any]) -> dict[str, Any]:
+        out = dict(cfg)
+        enc = out.pop("smtp_password_enc", "")
+        out["has_smtp_password"] = bool(enc)
         return out
 
     def _enrich_job(j: dict[str, Any]) -> dict[str, Any]:
@@ -370,6 +407,39 @@ def create_app(custom_settings: Settings | None = None) -> FastAPI:
         if not run:
             raise HTTPException(status_code=404, detail="Esecuzione non trovata.")
         return run
+
+    # ---- Notifications (SMTP & Monitoring Traps) ----
+    @app.get("/api/notifications")
+    def get_notifications(_user: str = Depends(require_user)) -> dict[str, Any]:
+        return _sanitize_notifications(db.get_notification_settings())
+
+    @app.put("/api/notifications")
+    def update_notifications(
+        payload: NotificationSettingsPayload,
+        _user: str = Depends(require_user),
+    ) -> dict[str, Any]:
+        current = db.get_notification_settings()
+        data = payload.model_dump()
+        raw_pass = data.pop("smtp_password", "")
+        clear_pass = data.pop("clear_smtp_password", False)
+
+        if clear_pass:
+            data["smtp_password_enc"] = ""
+        elif raw_pass:
+            data["smtp_password_enc"] = vault.encrypt(raw_pass)
+        else:
+            data["smtp_password_enc"] = current.get("smtp_password_enc", "")
+
+        saved = db.save_notification_settings(data)
+        return _sanitize_notifications(saved)
+
+    @app.post("/api/notifications/test/{channel}")
+    def test_notification(channel: str, _user: str = Depends(require_user)) -> dict[str, Any]:
+        try:
+            msg = notification_svc.send_test(channel)
+            return {"ok": True, "message": msg}
+        except NotificationError as exc:
+            raise HTTPException(status_code=400, detail=str(exc)) from exc
 
     # ---- Static Web UI ----
     static_dir = Path(__file__).parent / "static"

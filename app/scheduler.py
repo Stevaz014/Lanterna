@@ -15,6 +15,7 @@ from apscheduler.triggers.cron import CronTrigger
 from app.config import Settings
 from app.db import Database
 from app.docker_service import DockerService
+from app.notifications import JobNotificationEvent, NotificationService
 from app.restic_service import ResticService
 
 
@@ -26,11 +27,13 @@ class BackupOrchestrator:
         db: Database,
         docker_svc: DockerService,
         restic_svc: ResticService,
+        notification_svc: NotificationService | None = None,
     ) -> None:
         self.settings = settings
         self.db = db
         self.docker_svc = docker_svc
         self.restic_svc = restic_svc
+        self.notification_svc = notification_svc
         self._tz = ZoneInfo(settings.timezone)
         self.scheduler = BackgroundScheduler(timezone=self._tz)
         self._executor = ThreadPoolExecutor(max_workers=2, thread_name_prefix="lanterna-job")
@@ -195,6 +198,22 @@ class BackupOrchestrator:
 
             logs.append("[Lanterna] Job completato con successo.")
             duration = time.monotonic() - started
+            if self.notification_svc:
+                logs.extend(
+                    self.notification_svc.notify_job_result(
+                        JobNotificationEvent(
+                            job_name=job["name"],
+                            repository_name=repo["name"],
+                            status="success",
+                            trigger_type=trigger_type,
+                            duration_sec=duration,
+                            snapshot_id=snapshot_id,
+                            containers_count=containers_count,
+                            summary=f"Backup completato ({containers_count} container, snapshot {snapshot_id or '—'}).",
+                            log_tail="\n".join(logs[-15:]),
+                        )
+                    )
+                )
             self.db.finish_run(
                 run_id,
                 job_id=job_id,
@@ -216,6 +235,22 @@ class BackupOrchestrator:
                     logs.append(f"[CRITICO] Impossibile riavviare '{c.name}': {restart_exc}")
 
             duration = time.monotonic() - started
+            if self.notification_svc:
+                logs.extend(
+                    self.notification_svc.notify_job_result(
+                        JobNotificationEvent(
+                            job_name=job["name"],
+                            repository_name=repo["name"],
+                            status="failed",
+                            trigger_type=trigger_type,
+                            duration_sec=duration,
+                            snapshot_id=snapshot_id,
+                            containers_count=containers_count,
+                            summary=f"Backup fallito: {exc}",
+                            log_tail="\n".join(logs[-15:]),
+                        )
+                    )
+                )
             self.db.finish_run(
                 run_id,
                 job_id=job_id,

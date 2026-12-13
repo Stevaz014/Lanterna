@@ -130,6 +130,12 @@ body {
   border-bottom: 1px solid rgba(255, 255, 255, 0.08);
 }
 
+.sidebar-brand img {
+  border-radius: 10px;
+  object-fit: cover;
+  flex-shrink: 0;
+}
+
 .sidebar-brand strong {
   display: block;
   font-size: 1.12rem;
@@ -650,6 +656,8 @@ tr:last-child td {
 
 .login-lantern {
   flex-shrink: 0;
+  border-radius: 14px;
+  object-fit: cover;
   filter: drop-shadow(0 6px 14px rgba(251, 191, 36, 0.25));
 }
 

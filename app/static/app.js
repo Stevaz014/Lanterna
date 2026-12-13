@@ -122,6 +122,7 @@
     if (viewName === "containers") loadDiscovery();
     if (viewName === "runs") loadRuns();
     if (viewName === "snapshots") populateSnapshotRepoSelect();
+    if (viewName === "notifications") loadNotifications();
   }
 
   document.querySelectorAll(".nav-item").forEach((btn) => {
@@ -604,6 +605,95 @@
   }
 
   document.getElementById("refresh-runs-btn")?.addEventListener("click", loadRuns);
+
+  // ---- Notifications (SMTP & Traps) ----
+  async function loadNotifications() {
+    const cfg = await api("/api/notifications");
+    document.getElementById("notif-smtp-enabled").checked = Boolean(cfg.smtp_enabled);
+    document.getElementById("notif-smtp-host").value = cfg.smtp_host || "";
+    document.getElementById("notif-smtp-port").value = cfg.smtp_port || 587;
+    document.getElementById("notif-smtp-security").value = cfg.smtp_security || "starttls";
+    document.getElementById("notif-smtp-user").value = cfg.smtp_user || "";
+    document.getElementById("notif-smtp-pass").value = "";
+    document.getElementById("notif-smtp-pass-hint").textContent = cfg.has_smtp_password
+      ? "Password salvata cifrata (lascia vuoto per mantenerla)."
+      : "Nessuna password SMTP salvata.";
+    document.getElementById("notif-smtp-from").value = cfg.smtp_from || "";
+    document.getElementById("notif-smtp-to").value = cfg.smtp_to || "";
+    document.getElementById("notif-smtp-on").value = cfg.smtp_notify_on || "always";
+
+    document.getElementById("notif-snmp-enabled").checked = Boolean(cfg.snmp_enabled);
+    document.getElementById("notif-snmp-host").value = cfg.snmp_host || "";
+    document.getElementById("notif-snmp-port").value = cfg.snmp_port || 162;
+    document.getElementById("notif-snmp-community").value = cfg.snmp_community || "public";
+    document.getElementById("notif-snmp-oid").value = cfg.snmp_enterprise_oid || "1.3.6.1.4.1.99999.1";
+    document.getElementById("notif-snmp-on").value = cfg.snmp_notify_on || "always";
+
+    document.getElementById("notif-zabbix-enabled").checked = Boolean(cfg.zabbix_enabled);
+    document.getElementById("notif-zabbix-host").value = cfg.zabbix_host || "";
+    document.getElementById("notif-zabbix-port").value = cfg.zabbix_port || 10051;
+    document.getElementById("notif-zabbix-target").value = cfg.zabbix_target_host || "lanterna";
+    document.getElementById("notif-zabbix-key").value = cfg.zabbix_item_key || "lanterna.backup.status";
+    document.getElementById("notif-zabbix-on").value = cfg.zabbix_notify_on || "always";
+  }
+
+  function collectNotificationPayload() {
+    return {
+      smtp_enabled: document.getElementById("notif-smtp-enabled").checked,
+      smtp_host: document.getElementById("notif-smtp-host").value.trim(),
+      smtp_port: Number(document.getElementById("notif-smtp-port").value || 587),
+      smtp_security: document.getElementById("notif-smtp-security").value,
+      smtp_user: document.getElementById("notif-smtp-user").value.trim(),
+      smtp_password: document.getElementById("notif-smtp-pass").value,
+      smtp_from: document.getElementById("notif-smtp-from").value.trim(),
+      smtp_to: document.getElementById("notif-smtp-to").value.trim(),
+      smtp_notify_on: document.getElementById("notif-smtp-on").value,
+      snmp_enabled: document.getElementById("notif-snmp-enabled").checked,
+      snmp_host: document.getElementById("notif-snmp-host").value.trim(),
+      snmp_port: Number(document.getElementById("notif-snmp-port").value || 162),
+      snmp_community: document.getElementById("notif-snmp-community").value.trim() || "public",
+      snmp_enterprise_oid: document.getElementById("notif-snmp-oid").value.trim() || "1.3.6.1.4.1.99999.1",
+      snmp_notify_on: document.getElementById("notif-snmp-on").value,
+      zabbix_enabled: document.getElementById("notif-zabbix-enabled").checked,
+      zabbix_host: document.getElementById("notif-zabbix-host").value.trim(),
+      zabbix_port: Number(document.getElementById("notif-zabbix-port").value || 10051),
+      zabbix_target_host: document.getElementById("notif-zabbix-target").value.trim() || "lanterna",
+      zabbix_item_key: document.getElementById("notif-zabbix-key").value.trim() || "lanterna.backup.status",
+      zabbix_notify_on: document.getElementById("notif-zabbix-on").value,
+    };
+  }
+
+  document.getElementById("notifications-form")?.addEventListener("submit", async (e) => {
+    e.preventDefault();
+    try {
+      await api("/api/notifications", {
+        method: "PUT",
+        body: JSON.stringify(collectNotificationPayload()),
+      });
+      showToast("Configurazione notifiche salvata.");
+      await loadNotifications();
+    } catch (err) {
+      alert(err.message);
+    }
+  });
+
+  document.querySelectorAll("[data-test-channel]").forEach((btn) => {
+    btn.addEventListener("click", async () => {
+      const channel = btn.dataset.testChannel;
+      try {
+        await api("/api/notifications", {
+          method: "PUT",
+          body: JSON.stringify(collectNotificationPayload()),
+        });
+        const res = await api(`/api/notifications/test/${encodeURIComponent(channel)}`, {
+          method: "POST",
+        });
+        showToast(res.message || "Test inviato!");
+      } catch (err) {
+        alert(err.message);
+      }
+    });
+  });
 
   document.body.addEventListener("click", async (e) => {
     const closeId = e.target.dataset.close;

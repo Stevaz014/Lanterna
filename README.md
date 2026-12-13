@@ -1,5 +1,5 @@
 <p align="center">
-  <img src="app/static/logo.svg" alt="Lanterna" width="104" />
+  <img src="app/static/logo.png" alt="Lanterna" width="104" />
 </p>
 
 # Lanterna
@@ -26,6 +26,7 @@
   - **Hook per Database (`lanterna.pre_backup`):** esegue automaticamente comandi di dump (es. `pg_dumpall`, `mariadb-dump`) dentro il container prima dello snapshot.
 - **Scheduler Cron & Retention GFS:** pianificazione flessibile dalla Web UI con pulizia automatica delle copie storiche (`keep-last`, `keep-daily`, `keep-weekly`, `keep-monthly` + `--prune`).
 - **Browser Snapshot, Verifica Integrità & Restore:** esplora gli snapshot dalla Web UI, esegui `restic check`, scarica un archivio `.tar` direttamente dal browser oppure estrai lo snapshot in `/restore`.
+- **Notifiche & Monitoraggio:** invio automatico degli esiti dei job via **Email (SMTP)**, **SNMP Trap (v2c)** e **Zabbix Trapper** (TCP `10051`) configurabili dalla Web UI con filtri per successo/errore e test immediato.
 - **Autenticazione Flessibile (SSO Ready):** login integrato con sessioni firmate HMAC (`AUTH_MODE=builtin`), oppure delega trasparente a **Traefik + Authentik Forward Auth** (`AUTH_MODE=forward_auth`).
 - **Credenziali cifrate a riposo:** le Secret Key S3 e le password Restic sono cifrate nel database SQLite tramite `Fernet` (`cryptography`).
 

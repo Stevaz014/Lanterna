@@ -11,6 +11,12 @@ from fastapi.testclient import TestClient
 from app.config import Settings
 from app.crypto import SecretVault
 from app.main import create_app
+from app.notifications import (
+    JobNotificationEvent,
+    build_snmpv2_trap_packet,
+    build_zabbix_trapper_packet,
+    should_notify,
+)
 
 
 def _make_settings(tmp_path: Path, auth_mode: str = "builtin") -> Settings:
@@ -134,3 +140,117 @@ def test_forward_auth_with_authentik_headers(tmp_path: Path) -> None:
 
         repos = client.get("/api/repositories", headers={"X-authentik-username": "stefano.landa"})
         assert repos.status_code == 200
+
+
+def test_notification_settings_api_and_secret_protection(tmp_path: Path) -> None:
+    app = create_app(_make_settings(tmp_path, auth_mode="forward_auth"))
+    headers = {"X-authentik-username": "stefano"}
+    with TestClient(app) as client:
+        initial = client.get("/api/notifications", headers=headers)
+        assert initial.status_code == 200
+        assert initial.json()["smtp_enabled"] is False
+        assert initial.json()["has_smtp_password"] is False
+        assert "smtp_password_enc" not in initial.json()
+
+        saved = client.put(
+            "/api/notifications",
+            headers=headers,
+            json={
+                "smtp_enabled": True,
+                "smtp_host": "smtp.example.org",
+                "smtp_port": 587,
+                "smtp_security": "starttls",
+                "smtp_user": "lanterna@example.org",
+                "smtp_password": "my-smtp-password",
+                "smtp_from": "lanterna@example.org",
+                "smtp_to": "admin@example.org",
+                "smtp_notify_on": "failure",
+                "snmp_enabled": True,
+                "snmp_host": "10.0.0.10",
+                "snmp_port": 162,
+                "snmp_community": "homelab",
+                "snmp_enterprise_oid": "1.3.6.1.4.1.99999.1",
+                "snmp_notify_on": "always",
+                "zabbix_enabled": True,
+                "zabbix_host": "10.0.0.10",
+                "zabbix_port": 10051,
+                "zabbix_target_host": "lanterna",
+                "zabbix_item_key": "lanterna.backup.status",
+                "zabbix_notify_on": "always",
+            },
+        )
+        assert saved.status_code == 200
+        body = saved.json()
+        assert body["smtp_enabled"] is True
+        assert body["has_smtp_password"] is True
+        assert "smtp_password_enc" not in body
+        assert body["snmp_community"] == "homelab"
+        assert body["zabbix_item_key"] == "lanterna.backup.status"
+
+        # Empty password preserves existing encrypted secret
+        kept = client.put(
+            "/api/notifications",
+            headers=headers,
+            json={"smtp_enabled": True, "smtp_host": "smtp.example.org", "smtp_password": ""},
+        )
+        assert kept.status_code == 200
+        assert kept.json()["has_smtp_password"] is True
+
+        # Explicit clear removes secret
+        cleared = client.put(
+            "/api/notifications",
+            headers=headers,
+            json={"smtp_enabled": False, "clear_smtp_password": True},
+        )
+        assert cleared.status_code == 200
+        assert cleared.json()["has_smtp_password"] is False
+
+
+def test_notification_packet_builders_and_filters() -> None:
+    import json
+    import struct
+
+    assert should_notify("always", "success") is True
+    assert should_notify("always", "failed") is True
+    assert should_notify("failure", "success") is False
+    assert should_notify("failure", "failed") is True
+    assert should_notify("success", "success") is True
+    assert should_notify("success", "failed") is False
+
+    event = JobNotificationEvent(
+        job_name="nightly-db",
+        repository_name="s3-offsite",
+        status="failed",
+        trigger_type="scheduled",
+        duration_sec=14.5,
+        snapshot_id=None,
+        containers_count=3,
+        summary="Restic lock timeout",
+    )
+
+    snmp_pkt = build_snmpv2_trap_packet(
+        community="homelab",
+        enterprise_oid="1.3.6.1.4.1.99999.1",
+        event=event,
+        uptime_ticks=12345,
+    )
+    assert snmp_pkt[0] == 0x30
+    assert b"homelab" in snmp_pkt
+    assert b"nightly-db" in snmp_pkt
+    assert b"Restic lock timeout" in snmp_pkt
+
+    zbx_pkt = build_zabbix_trapper_packet(
+        target_host="lanterna-node",
+        item_key="lanterna.backup.status",
+        event=event,
+    )
+    assert zbx_pkt.startswith(b"ZBXD\x01")
+    payload_len = struct.unpack("<Q", zbx_pkt[5:13])[0]
+    payload = json.loads(zbx_pkt[13 : 13 + payload_len].decode("utf-8"))
+    assert payload["request"] == "sender data"
+    assert payload["data"][0]["host"] == "lanterna-node"
+    assert payload["data"][0]["key"] == "lanterna.backup.status"
+    inner = json.loads(payload["data"][0]["value"])
+    assert inner["status"] == "failed"
+    assert inner["ok"] is False
+    assert inner["job"] == "nightly-db"

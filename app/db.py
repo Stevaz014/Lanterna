@@ -85,7 +85,40 @@ class Database:
                     containers_count INTEGER NOT NULL DEFAULT 0,
                     log_output TEXT NOT NULL DEFAULT ''
                 );
+
+                CREATE TABLE IF NOT EXISTS notification_settings (
+                    id INTEGER PRIMARY KEY CHECK(id = 1),
+                    smtp_enabled INTEGER NOT NULL DEFAULT 0,
+                    smtp_host TEXT NOT NULL DEFAULT '',
+                    smtp_port INTEGER NOT NULL DEFAULT 587,
+                    smtp_security TEXT NOT NULL DEFAULT 'starttls',
+                    smtp_user TEXT NOT NULL DEFAULT '',
+                    smtp_password_enc TEXT NOT NULL DEFAULT '',
+                    smtp_from TEXT NOT NULL DEFAULT '',
+                    smtp_to TEXT NOT NULL DEFAULT '',
+                    smtp_notify_on TEXT NOT NULL DEFAULT 'always',
+                    snmp_enabled INTEGER NOT NULL DEFAULT 0,
+                    snmp_host TEXT NOT NULL DEFAULT '',
+                    snmp_port INTEGER NOT NULL DEFAULT 162,
+                    snmp_community TEXT NOT NULL DEFAULT 'public',
+                    snmp_enterprise_oid TEXT NOT NULL DEFAULT '1.3.6.1.4.1.99999.1',
+                    snmp_notify_on TEXT NOT NULL DEFAULT 'always',
+                    zabbix_enabled INTEGER NOT NULL DEFAULT 0,
+                    zabbix_host TEXT NOT NULL DEFAULT '',
+                    zabbix_port INTEGER NOT NULL DEFAULT 10051,
+                    zabbix_target_host TEXT NOT NULL DEFAULT 'lanterna',
+                    zabbix_item_key TEXT NOT NULL DEFAULT 'lanterna.backup.status',
+                    zabbix_notify_on TEXT NOT NULL DEFAULT 'always',
+                    updated_at TEXT NOT NULL
+                );
                 """
+            )
+            conn.execute(
+                """
+                INSERT OR IGNORE INTO notification_settings (id, updated_at)
+                VALUES (1, ?)
+                """,
+                (utcnow_iso(),),
             )
 
     # ---- Repositories ----
@@ -308,3 +341,74 @@ class Database:
         with self.connect() as conn:
             row = conn.execute("SELECT * FROM job_runs WHERE id = ?", (run_id,)).fetchone()
             return dict(row) if row else None
+
+    # ---- Notification Settings ----
+    def get_notification_settings(self) -> dict[str, Any]:
+        with self.connect() as conn:
+            row = conn.execute("SELECT * FROM notification_settings WHERE id = 1").fetchone()
+            if not row:
+                now = utcnow_iso()
+                conn.execute("INSERT INTO notification_settings (id, updated_at) VALUES (1, ?)", (now,))
+                row = conn.execute("SELECT * FROM notification_settings WHERE id = 1").fetchone()
+            d = dict(row)  # type: ignore[arg-type]
+            d["smtp_enabled"] = bool(d["smtp_enabled"])
+            d["snmp_enabled"] = bool(d["snmp_enabled"])
+            d["zabbix_enabled"] = bool(d["zabbix_enabled"])
+            return d
+
+    def save_notification_settings(self, data: dict[str, Any]) -> dict[str, Any]:
+        now = utcnow_iso()
+        with self.connect() as conn:
+            conn.execute(
+                """
+                UPDATE notification_settings SET
+                    smtp_enabled = ?,
+                    smtp_host = ?,
+                    smtp_port = ?,
+                    smtp_security = ?,
+                    smtp_user = ?,
+                    smtp_password_enc = ?,
+                    smtp_from = ?,
+                    smtp_to = ?,
+                    smtp_notify_on = ?,
+                    snmp_enabled = ?,
+                    snmp_host = ?,
+                    snmp_port = ?,
+                    snmp_community = ?,
+                    snmp_enterprise_oid = ?,
+                    snmp_notify_on = ?,
+                    zabbix_enabled = ?,
+                    zabbix_host = ?,
+                    zabbix_port = ?,
+                    zabbix_target_host = ?,
+                    zabbix_item_key = ?,
+                    zabbix_notify_on = ?,
+                    updated_at = ?
+                WHERE id = 1
+                """,
+                (
+                    1 if data.get("smtp_enabled") else 0,
+                    (data.get("smtp_host") or "").strip(),
+                    int(data.get("smtp_port") or 587),
+                    (data.get("smtp_security") or "starttls").strip().lower(),
+                    (data.get("smtp_user") or "").strip(),
+                    data.get("smtp_password_enc", ""),
+                    (data.get("smtp_from") or "").strip(),
+                    (data.get("smtp_to") or "").strip(),
+                    (data.get("smtp_notify_on") or "always").strip().lower(),
+                    1 if data.get("snmp_enabled") else 0,
+                    (data.get("snmp_host") or "").strip(),
+                    int(data.get("snmp_port") or 162),
+                    (data.get("snmp_community") or "public").strip(),
+                    (data.get("snmp_enterprise_oid") or "1.3.6.1.4.1.99999.1").strip(),
+                    (data.get("snmp_notify_on") or "always").strip().lower(),
+                    1 if data.get("zabbix_enabled") else 0,
+                    (data.get("zabbix_host") or "").strip(),
+                    int(data.get("zabbix_port") or 10051),
+                    (data.get("zabbix_target_host") or "lanterna").strip(),
+                    (data.get("zabbix_item_key") or "lanterna.backup.status").strip(),
+                    (data.get("zabbix_notify_on") or "always").strip().lower(),
+                    now,
+                ),
+            )
+        return self.get_notification_settings()
