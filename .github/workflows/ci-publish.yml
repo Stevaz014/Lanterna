@@ -30,13 +30,20 @@ jobs:
         run: python -m pytest -v
 
   docker-publish:
-    name: Build & Push Multi-Arch Image to GHCR
+    name: Build & Push Multi-Arch Images to GHCR
     needs: test
     if: github.event_name == 'push'
     runs-on: ubuntu-latest
     permissions:
       contents: read
       packages: write
+    strategy:
+      matrix:
+        include:
+          - image: ghcr.io/${{ github.repository }}
+            dockerfile: Dockerfile
+          - image: ghcr.io/${{ github.repository }}-agent
+            dockerfile: agent/Dockerfile
     steps:
       - uses: actions/checkout@v4
 
@@ -57,7 +64,7 @@ jobs:
         id: meta
         uses: docker/metadata-action@v5
         with:
-          images: ghcr.io/${{ github.repository }}
+          images: ${{ matrix.image }}
           tags: |
             type=raw,value=latest,enable={{is_default_branch}}
             type=semver,pattern={{version}}
@@ -67,6 +74,7 @@ jobs:
         uses: docker/build-push-action@v6
         with:
           context: .
+          file: ${{ matrix.dockerfile }}
           platforms: linux/amd64,linux/arm64
           push: true
           tags: ${{ steps.meta.outputs.tags }}

@@ -27,6 +27,7 @@
 - **Scheduler Cron & Retention GFS:** pianificazione flessibile dalla Web UI con pulizia automatica delle copie storiche (`keep-last`, `keep-daily`, `keep-weekly`, `keep-monthly` + `--prune`).
 - **Browser Snapshot, Verifica Integrità & Restore:** esplora gli snapshot dalla Web UI, esegui `restic check`, scarica un archivio `.tar` direttamente dal browser oppure estrai lo snapshot in `/restore`.
 - **Notifiche & Monitoraggio:** invio automatico degli esiti dei job via **Email (SMTP)**, **SNMP Trap (v2c)** e **Zabbix Trapper** (TCP `10051`) configurabili dalla Web UI con filtri per successo/errore e test immediato.
+- **Backup Multi-Nodo (`lanterna-agent`):** gestisci da un'unica console centrale anche altri host Docker remoti deployando il leggero Media Agent `ghcr.io/stevaz014/lanterna-agent:latest` (porta `:8091`, es. su Tailscale).
 - **Autenticazione Flessibile (SSO Ready):** login integrato con sessioni firmate HMAC (`AUTH_MODE=builtin`), oppure delega trasparente a **Traefik + Authentik Forward Auth** (`AUTH_MODE=forward_auth`).
 - **Credenziali cifrate a riposo:** le Secret Key S3 e le password Restic sono cifrate nel database SQLite tramite `Fernet` (`cryptography`).
 

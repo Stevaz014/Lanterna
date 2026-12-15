@@ -3,23 +3,22 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>Lanterna — Docker Data Protection</title>
+  <title>Lanterna — Data Protection Console</title>
   <link rel="icon" type="image/png" href="/static/logo.png" />
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
-  <link href="https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@400;500&family=Plus+Jakarta+Sans:wght@400;500;600;700;800&display=swap" rel="stylesheet" />
+  <link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Sans:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500&display=swap" rel="stylesheet" />
   <link rel="stylesheet" href="/static/styles.css" />
 </head>
 <body>
-  <!-- Login Screen (shown only when built-in auth requires login) -->
+  <!-- Login Screen -->
   <div id="login-screen" class="login-overlay" hidden>
-    <img src="/static/lighthouse-watermark.svg" class="login-watermark" alt="" aria-hidden="true" />
     <div class="login-card">
       <div class="login-brand">
-        <img src="/static/logo.png" class="login-lantern" alt="Lanterna di Genova" width="56" height="56" />
+        <img src="/static/logo.png" alt="Lanterna" width="44" height="44" />
         <div>
           <h1>Lanterna</h1>
-          <p>Docker Container &amp; Volume Data Protection</p>
+          <p>Docker Data Protection Console</p>
         </div>
       </div>
 
@@ -33,410 +32,357 @@
           <input type="password" id="login-pass" required autocomplete="current-password" placeholder="••••••••" />
         </div>
         <div id="login-error" class="alert alert-error" hidden></div>
-        <button type="submit" class="btn btn-primary btn-full">Accedi a Lanterna</button>
+        <button type="submit" class="btn btn-primary btn-full">Accedi alla Console</button>
       </form>
     </div>
   </div>
 
-  <!-- Main Console Layout -->
+  <!-- Enterprise Data Protection Shell -->
   <div id="app-shell" class="app-shell" hidden>
     <aside class="sidebar">
       <div class="sidebar-brand">
-        <img src="/static/logo.png" alt="Lanterna" width="38" height="38" />
+        <img src="/static/logo.png" alt="Lanterna" width="30" height="30" />
         <div>
           <strong>Lanterna</strong>
-          <span id="app-version" class="mono">v0.2.0</span>
+          <span id="app-version" class="mono">v0.3.0</span>
         </div>
       </div>
 
       <nav class="sidebar-nav" aria-label="Menu principale">
-        <button type="button" class="nav-item active" data-view="dashboard">
-          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><rect x="3" y="3" width="7" height="7" rx="1.5"/><rect x="14" y="3" width="7" height="7" rx="1.5"/><rect x="14" y="14" width="7" height="7" rx="1.5"/><rect x="3" y="14" width="7" height="7" rx="1.5"/></svg>
-          <span>Panoramica</span>
-        </button>
-        <button type="button" class="nav-item" data-view="jobs">
-          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><circle cx="12" cy="12" r="9"/><polyline points="12 7 12 12 15.5 14"/></svg>
-          <span>Job &amp; Schedule</span>
-        </button>
-        <button type="button" class="nav-item" data-view="repositories">
-          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><ellipse cx="12" cy="5" rx="9" ry="3"/><path d="M21 12c0 1.66-4 3-9 3s-9-1.34-9-3"/><path d="M3 5v14c0 1.66 4 3 9 3s9-1.34 9-3V5"/></svg>
-          <span>Repository (Local / S3)</span>
-        </button>
-        <button type="button" class="nav-item" data-view="snapshots">
-          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"/></svg>
-          <span>Snapshot &amp; Restore</span>
-        </button>
-        <button type="button" class="nav-item" data-view="containers">
-          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M21 16V8a2 2 0 0 0-1-1.73l-7-4a2 2 0 0 0-2 0l-7 4A2 2 0 0 0 3 8v8a2 2 0 0 0 1 1.73l7 4a2 2 0 0 0 2 0l7-4A2 2 0 0 0 21 16z"/></svg>
-          <span>Container &amp; Volumi</span>
-        </button>
-        <button type="button" class="nav-item" data-view="runs">
-          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><polyline points="4 17 10 11 4 5"/><line x1="12" y1="19" x2="20" y2="19"/></svg>
-          <span>Storico &amp; Log</span>
-        </button>
-        <button type="button" class="nav-item" data-view="notifications">
-          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M18 8A6 6 0 0 0 6 8c0 7-3 9-3 9h18s-3-2-3-9"/><path d="M13.73 21a2 2 0 0 1-3.46 0"/></svg>
-          <span>Notifiche</span>
-        </button>
+        <div class="nav-group">
+          <span class="nav-group-label">Monitoraggio</span>
+          <button type="button" class="nav-item active" data-view="dashboard" data-crumb="Monitoraggio / Panoramica">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><rect x="3" y="3" width="7" height="7" rx="1"/><rect x="14" y="3" width="7" height="7" rx="1"/><rect x="14" y="14" width="7" height="7" rx="1"/><rect x="3" y="14" width="7" height="7" rx="1"/></svg>
+            <span>Panoramica</span>
+          </button>
+          <button type="button" class="nav-item" data-view="runs" data-crumb="Monitoraggio / Attività &amp; Log">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><polyline points="4 17 10 11 4 5"/><line x1="12" y1="19" x2="20" y2="19"/></svg>
+            <span>Attività &amp; Log</span>
+          </button>
+        </div>
+
+        <div class="nav-group">
+          <span class="nav-group-label">Data Protection</span>
+          <button type="button" class="nav-item" data-view="jobs" data-crumb="Data Protection / Backup Job">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><circle cx="12" cy="12" r="9"/><polyline points="12 7 12 12 15.5 14"/></svg>
+            <span>Backup Job</span>
+          </button>
+          <button type="button" class="nav-item" data-view="snapshots" data-crumb="Data Protection / Punti di Ripristino">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"/></svg>
+            <span>Punti di Ripristino</span>
+          </button>
+        </div>
+
+        <div class="nav-group">
+          <span class="nav-group-label">Infrastruttura</span>
+          <button type="button" class="nav-item" data-view="repositories" data-crumb="Infrastruttura / Storage &amp; Repository">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><ellipse cx="12" cy="5" rx="9" ry="3"/><path d="M21 12c0 1.66-4 3-9 3s-9-1.34-9-3"/><path d="M3 5v14c0 1.66 4 3 9 3s9-1.34 9-3V5"/></svg>
+            <span>Storage &amp; Repository</span>
+          </button>
+          <button type="button" class="nav-item" data-view="containers" data-crumb="Infrastruttura / Inventario Docker">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M21 16V8a2 2 0 0 0-1-1.73l-7-4a2 2 0 0 0-2 0l-7 4A2 2 0 0 0 3 8v8a2 2 0 0 0 1 1.73l7 4a2 2 0 0 0 2 0l7-4A2 2 0 0 0 21 16z"/></svg>
+            <span>Inventario Docker</span>
+          </button>
+          <button type="button" class="nav-item" data-view="nodes" data-crumb="Infrastruttura / Nodi &amp; Agent">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><rect x="2" y="3" width="20" height="8" rx="1.5"/><rect x="2" y="13" width="20" height="8" rx="1.5"/><line x1="6" y1="7" x2="6.01" y2="7"/><line x1="6" y1="17" x2="6.01" y2="17"/></svg>
+            <span>Nodi &amp; Agent</span>
+          </button>
+        </div>
+
+        <div class="nav-group">
+          <span class="nav-group-label">Sistema</span>
+          <button type="button" class="nav-item" data-view="notifications" data-crumb="Sistema / Notifiche &amp; Alert">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M18 8A6 6 0 0 0 6 8c0 7-3 9-3 9h18s-3-2-3-9"/><path d="M13.73 21a2 2 0 0 1-3.46 0"/></svg>
+            <span>Notifiche &amp; Alert</span>
+          </button>
+        </div>
       </nav>
 
       <div class="sidebar-footer">
-        <div class="user-chip">
-          <span class="user-dot"></span>
-          <span id="current-username" class="mono">admin</span>
-        </div>
-        <div class="footer-btns">
-          <button type="button" id="theme-btn" class="icon-btn" title="Cambia tema chiaro/scuro" aria-label="Cambia tema">
-            <svg class="ico-moon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M21 12.79A9 9 0 1 1 11.21 3 7 7 0 0 0 21 12.79z"/></svg>
-            <svg class="ico-sun" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="4"/><path d="M12 2v2M12 20v2M4.93 4.93l1.41 1.41M17.66 17.66l1.41 1.41M2 12h2M20 12h2M6.34 17.66l-1.41 1.41M19.07 4.93l-1.41 1.41"/></svg>
-          </button>
-          <button type="button" id="logout-btn" class="icon-btn" title="Esci" aria-label="Logout">
-            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M9 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h4"/><polyline points="16 17 21 12 16 7"/><line x1="21" y1="12" x2="9" y2="12"/></svg>
-          </button>
-        </div>
+        <span class="engine-badge mono"><span class="led"></span> Restic AES-256</span>
       </div>
     </aside>
 
-    <main class="content">
-      <div id="default-pass-warning" class="alert alert-warn" hidden>
-        <strong>Attenzione sicurezza:</strong> stai usando la password predefinita (<code>lanterna</code>). Imposta <code>ADMIN_PASSWORD</code> nel tuo file <code>.env</code> in produzione.
-      </div>
-
-      <div id="toast" class="toast" hidden></div>
-
-      <!-- VIEW 1: DASHBOARD -->
-      <section id="view-dashboard" class="view">
-        <header class="view-header">
-          <div>
-            <h2>Panoramica Protezione Dati</h2>
-            <p class="muted">Stato del nodo Docker, repository Restic ed esecuzioni programmate.</p>
-          </div>
-          <div class="header-badges">
-            <span id="docker-pill" class="status-pill">Docker: verifica...</span>
-            <span id="restic-pill" class="status-pill mono">Restic</span>
-          </div>
-        </header>
-
-        <div class="kpi-grid">
-          <div class="card kpi-card">
-            <span class="kpi-label">Container Attivi</span>
-            <strong id="kpi-containers">0</strong>
-            <span id="kpi-host" class="muted mono">—</span>
-          </div>
-          <div class="card kpi-card">
-            <span class="kpi-label">Repository Backup</span>
-            <strong id="kpi-repos">0</strong>
-            <span class="muted">Locali &amp; S3 cifrati</span>
-          </div>
-          <div class="card kpi-card">
-            <span class="kpi-label">Job Schedulati</span>
-            <strong id="kpi-jobs">0</strong>
-            <span id="kpi-tz" class="muted mono">Europe/Rome</span>
-          </div>
-          <div class="card kpi-card">
-            <span class="kpi-label">Ultime Esecuzioni</span>
-            <strong id="kpi-runs">0 OK</strong>
-            <span id="kpi-failed" class="muted">0 errori</span>
-          </div>
+    <div class="workspace">
+      <header class="topbar">
+        <div class="topbar-left">
+          <div id="topbar-crumb" class="breadcrumb"><span>Monitoraggio /</span> Panoramica</div>
         </div>
-
-        <div class="two-col">
-          <div class="card panel">
-            <div class="panel-head">
-              <h3>Prossimi Backup in Programma</h3>
-              <button type="button" class="btn btn-sm btn-outline" data-goto="jobs">Gestisci Job</button>
-            </div>
-            <div id="dash-upcoming" class="table-wrap"></div>
-          </div>
-
-          <div class="card panel">
-            <div class="panel-head">
-              <h3>Ultime Attività</h3>
-              <button type="button" class="btn btn-sm btn-outline" data-goto="runs">Tutti i Log</button>
-            </div>
-            <div id="dash-recent-runs" class="table-wrap"></div>
-          </div>
+        <div class="topbar-right">
+          <span id="docker-pill" class="status-pill">Docker</span>
+          <span id="restic-pill" class="sys-chip mono">Restic</span>
+          <span class="user-chip"><span class="user-dot"></span><span id="current-username" class="mono">admin</span></span>
+          <button type="button" id="theme-btn" class="icon-btn" title="Cambia tema chiaro/scuro" aria-label="Cambia tema">
+            <svg class="ico-moon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M21 12.79A9 9 0 1 1 11.21 3 7 7 0 0 0 21 12.79z"/></svg>
+            <svg class="ico-sun" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><circle cx="12" cy="12" r="4"/><path d="M12 2v2M12 20v2M4.93 4.93l1.41 1.41M17.66 17.66l1.41 1.41M2 12h2M20 12h2M6.34 17.66l-1.41 1.41M19.07 4.93l-1.41 1.41"/></svg>
+          </button>
+          <button type="button" id="logout-btn" class="icon-btn" title="Esci" aria-label="Logout">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M9 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h4"/><polyline points="16 17 21 12 16 7"/><line x1="21" y1="12" x2="9" y2="12"/></svg>
+          </button>
         </div>
-      </section>
+      </header>
 
-      <!-- VIEW 2: JOBS & SCHEDULER -->
-      <section id="view-jobs" class="view" hidden>
-        <header class="view-header">
-          <div>
-            <h2>Job di Backup &amp; Schedulazione</h2>
-            <p class="muted">Pianifica salvataggi automatici con espressioni Cron, consistenza e retention GFS.</p>
-          </div>
-          <button type="button" id="new-job-btn" class="btn btn-primary">+ Nuovo Job di Backup</button>
-        </header>
-        <div id="jobs-list" class="stack-list"></div>
-      </section>
+      <main class="content">
+        <div id="default-pass-warning" class="alert alert-warn" hidden>
+          <strong>Attenzione sicurezza:</strong> stai usando la password predefinita (<code>lanterna</code>). Imposta <code>ADMIN_PASSWORD</code> nel tuo <code>.env</code> in produzione.
+        </div>
+        <div id="toast" class="toast" hidden></div>
 
-      <!-- VIEW 3: REPOSITORIES -->
-      <section id="view-repositories" class="view" hidden>
-        <header class="view-header">
-          <div>
-            <h2>Repository Restic (Locali &amp; S3)</h2>
-            <p class="muted">Destinazioni di backup con deduplicazione e cifratura AES-256 nativa.</p>
+        <!-- VIEW 1: DASHBOARD -->
+        <section id="view-dashboard" class="view">
+          <div class="kpi-strip">
+            <div class="kpi-cell">
+              <span class="kpi-label">Container Protetti / Attivi</span>
+              <strong id="kpi-containers" class="mono">0</strong>
+              <span id="kpi-host" class="muted mono">—</span>
+            </div>
+            <div class="kpi-cell">
+              <span class="kpi-label">Storage Targets</span>
+              <strong id="kpi-repos" class="mono">0</strong>
+              <span class="muted">Repository Restic cifrati</span>
+            </div>
+            <div class="kpi-cell">
+              <span class="kpi-label">Policy di Backup</span>
+              <strong id="kpi-jobs" class="mono">0</strong>
+              <span id="kpi-tz" class="muted mono">Europe/Rome</span>
+            </div>
+            <div class="kpi-cell">
+              <span class="kpi-label">Esito Ultimi Run</span>
+              <strong id="kpi-runs" class="mono">0 OK</strong>
+              <span id="kpi-failed" class="muted">0 errori</span>
+            </div>
           </div>
-          <button type="button" id="new-repo-btn" class="btn btn-primary">+ Nuovo Repository</button>
-        </header>
-        <div id="repos-list" class="cards-grid"></div>
-      </section>
 
-      <!-- VIEW 4: SNAPSHOTS & RESTORE -->
-      <section id="view-snapshots" class="view" hidden>
-        <header class="view-header">
-          <div>
-            <h2>Snapshot &amp; Ripristino</h2>
-            <p class="muted">Esplora i punti di ripristino salvati nei repository, scarica archivi o ripristina su disco.</p>
-          </div>
-          <div class="inline-controls">
-            <select id="snap-repo-select" class="input"></select>
-            <button type="button" id="refresh-snaps-btn" class="btn btn-outline">Aggiorna</button>
-          </div>
-        </header>
-        <div id="snapshots-table" class="card panel"></div>
-      </section>
-
-      <!-- VIEW 5: DOCKER CONTAINERS DISCOVERY -->
-      <section id="view-containers" class="view" hidden>
-        <header class="view-header">
-          <div>
-            <h2>Container &amp; Volumi Rilevati</h2>
-            <p class="muted">Auto-discovery in tempo reale dal socket Docker (volumi nominati e bind mount persistenti).</p>
-          </div>
-          <button type="button" id="refresh-docker-btn" class="btn btn-outline">Riscansiona Docker</button>
-        </header>
-        <div id="containers-table" class="card panel"></div>
-      </section>
-
-      <!-- VIEW 6: RUNS & LOGS -->
-      <section id="view-runs" class="view" hidden>
-        <header class="view-header">
-          <div>
-            <h2>Storico Esecuzioni &amp; Log</h2>
-            <p class="muted">Registro dettagliato dei backup manuali e schedulati.</p>
-          </div>
-          <button type="button" id="refresh-runs-btn" class="btn btn-outline">Aggiorna</button>
-        </header>
-        <div id="runs-table" class="card panel"></div>
-      </section>
-
-      <!-- VIEW 7: NOTIFICATIONS (SMTP & MONITORING TRAPS) -->
-      <section id="view-notifications" class="view" hidden>
-        <header class="view-header">
-          <div>
-            <h2>Notifiche &amp; Monitoraggio</h2>
-            <p class="muted">Invia esiti dei job di backup via Email (SMTP) o Trap verso il tuo software di monitoraggio.</p>
-          </div>
-          <button type="submit" form="notifications-form" class="btn btn-primary">Salva Configurazione</button>
-        </header>
-
-        <form id="notifications-form" class="stack-list">
-          <div class="card panel">
+          <div class="panel" style="margin-bottom: 1rem;">
             <div class="panel-head">
-              <div>
-                <h3>Email (SMTP)</h3>
-                <p class="muted">Ricevi un riepilogo via email al termine dei job di backup.</p>
-              </div>
-              <button type="button" class="btn btn-sm btn-outline" data-test-channel="smtp">Invia Email di Test</button>
+              <h3>Timeline Esecuzioni Recenti</h3>
+              <button type="button" class="btn btn-sm btn-outline" data-goto="runs">Registro Completo</button>
             </div>
-            <label class="checkbox-row" style="margin-bottom: 1rem;">
-              <input type="checkbox" id="notif-smtp-enabled" />
-              <span>Abilita notifiche Email SMTP</span>
-            </label>
-            <div class="form-grid-3">
-              <div class="field">
-                <label for="notif-smtp-host">Server SMTP</label>
-                <input type="text" id="notif-smtp-host" placeholder="smtp.gmail.com" />
-              </div>
-              <div class="field">
-                <label for="notif-smtp-port">Porta</label>
-                <input type="number" id="notif-smtp-port" min="1" max="65535" value="587" />
-              </div>
-              <div class="field">
-                <label for="notif-smtp-security">Sicurezza</label>
-                <select id="notif-smtp-security">
-                  <option value="starttls">STARTTLS (587)</option>
-                  <option value="ssl">SSL / TLS (465)</option>
-                  <option value="none">Nessuna (25)</option>
-                </select>
-              </div>
-            </div>
-            <div class="form-grid-2">
-              <div class="field">
-                <label for="notif-smtp-user">Username (opz.)</label>
-                <input type="text" id="notif-smtp-user" autocomplete="off" placeholder="notifiche@esempio.org" />
-              </div>
-              <div class="field">
-                <label for="notif-smtp-pass">Password SMTP (opz.)</label>
-                <input type="password" id="notif-smtp-pass" autocomplete="new-password" placeholder="••••••••" />
-                <small id="notif-smtp-pass-hint" class="muted"></small>
-              </div>
-            </div>
-            <div class="form-grid-3">
-              <div class="field">
-                <label for="notif-smtp-from">Mittente (From)</label>
-                <input type="text" id="notif-smtp-from" placeholder="Lanterna &lt;lanterna@stefanolanda.org&gt;" />
-              </div>
-              <div class="field">
-                <label for="notif-smtp-to">Destinatari (separati da virgola)</label>
-                <input type="text" id="notif-smtp-to" placeholder="admin@stefanolanda.org" />
-              </div>
-              <div class="field">
-                <label for="notif-smtp-on">Quando inviare</label>
-                <select id="notif-smtp-on">
-                  <option value="always">Sempre (successo ed errore)</option>
-                  <option value="failure">Solo in caso di errore</option>
-                  <option value="success">Solo in caso di successo</option>
-                </select>
-              </div>
+            <div class="panel-body" style="display:flex;align-items:center;justify-content:space-between;gap:1rem;flex-wrap:wrap;">
+              <div id="dash-timeline" class="timeline-bar"></div>
+              <span class="muted">Clicca un blocco per ispezionare il log della sessione</span>
             </div>
           </div>
 
-          <div class="card panel">
-            <div class="panel-head">
-              <div>
-                <h3>SNMP Trap (v2c)</h3>
-                <p class="muted">Invia trap UDP v2c verso sistemi di monitoraggio (Zabbix, LibreNMS, Nagios, PRTG).</p>
+          <div class="two-col">
+            <div class="panel">
+              <div class="panel-head">
+                <h3>Prossime Esecuzioni Pianificate</h3>
+                <button type="button" class="btn btn-sm btn-outline" data-goto="jobs">Gestisci Job</button>
               </div>
-              <button type="button" class="btn btn-sm btn-outline" data-test-channel="snmp">Invia SNMP Trap di Test</button>
+              <div id="dash-upcoming" class="table-wrap"></div>
             </div>
-            <label class="checkbox-row" style="margin-bottom: 1rem;">
-              <input type="checkbox" id="notif-snmp-enabled" />
-              <span>Abilita SNMP Trap v2c</span>
-            </label>
-            <div class="form-grid-3">
-              <div class="field">
-                <label for="notif-snmp-host">Host / IP Destinatario</label>
-                <input type="text" id="notif-snmp-host" placeholder="100.87.60.22" />
-              </div>
-              <div class="field">
-                <label for="notif-snmp-port">Porta UDP</label>
-                <input type="number" id="notif-snmp-port" min="1" max="65535" value="162" />
-              </div>
-              <div class="field">
-                <label for="notif-snmp-community">Community</label>
-                <input type="text" id="notif-snmp-community" value="public" />
-              </div>
-            </div>
-            <div class="form-grid-2">
-              <div class="field">
-                <label for="notif-snmp-oid">Enterprise OID base</label>
-                <input type="text" id="notif-snmp-oid" class="mono" value="1.3.6.1.4.1.99999.1" />
-              </div>
-              <div class="field">
-                <label for="notif-snmp-on">Quando inviare</label>
-                <select id="notif-snmp-on">
-                  <option value="always">Sempre (successo ed errore)</option>
-                  <option value="failure">Solo in caso di errore</option>
-                  <option value="success">Solo in caso di successo</option>
-                </select>
-              </div>
-            </div>
-          </div>
 
-          <div class="card panel">
-            <div class="panel-head">
-              <div>
-                <h3>Zabbix Trapper</h3>
-                <p class="muted">Invia direttamente un payload JSON al Trapper TCP di Zabbix Server / Proxy (porta 10051).</p>
+            <div class="panel">
+              <div class="panel-head">
+                <h3>Ultime Attività</h3>
+                <button type="button" class="btn btn-sm btn-outline" data-goto="runs">Tutti i Log</button>
               </div>
-              <button type="button" class="btn btn-sm btn-outline" data-test-channel="zabbix">Invia Zabbix Trap di Test</button>
-            </div>
-            <label class="checkbox-row" style="margin-bottom: 1rem;">
-              <input type="checkbox" id="notif-zabbix-enabled" />
-              <span>Abilita Zabbix Trapper</span>
-            </label>
-            <div class="form-grid-3">
-              <div class="field">
-                <label for="notif-zabbix-host">Host Zabbix Server / Proxy</label>
-                <input type="text" id="notif-zabbix-host" placeholder="100.87.60.22" />
-              </div>
-              <div class="field">
-                <label for="notif-zabbix-port">Porta TCP</label>
-                <input type="number" id="notif-zabbix-port" min="1" max="65535" value="10051" />
-              </div>
-              <div class="field">
-                <label for="notif-zabbix-on">Quando inviare</label>
-                <select id="notif-zabbix-on">
-                  <option value="always">Sempre (successo ed errore)</option>
-                  <option value="failure">Solo in caso di errore</option>
-                  <option value="success">Solo in caso di successo</option>
-                </select>
-              </div>
-            </div>
-            <div class="form-grid-2">
-              <div class="field">
-                <label for="notif-zabbix-target">Nome Host in Zabbix</label>
-                <input type="text" id="notif-zabbix-target" class="mono" value="lanterna" />
-              </div>
-              <div class="field">
-                <label for="notif-zabbix-key">Item Key (tipo Zabbix trapper)</label>
-                <input type="text" id="notif-zabbix-key" class="mono" value="lanterna.backup.status" />
-              </div>
+              <div id="dash-recent-runs" class="table-wrap"></div>
             </div>
           </div>
-        </form>
-      </section>
-    </main>
+        </section>
+
+        <!-- VIEW 2: BACKUP JOBS -->
+        <section id="view-jobs" class="view" hidden>
+          <header class="view-header">
+            <div>
+              <h2>Backup Job &amp; Pianificazione</h2>
+              <p class="muted">Politiche di salvataggio incrementale, consistenza applicativa e retention GFS.</p>
+            </div>
+            <button type="button" id="new-job-btn" class="btn btn-primary">+ Nuovo Job</button>
+          </header>
+          <div id="jobs-list" class="panel"></div>
+        </section>
+
+        <!-- VIEW 3: STORAGE & REPOSITORIES -->
+        <section id="view-repositories" class="view" hidden>
+          <header class="view-header">
+            <div>
+              <h2>Storage &amp; Repository Restic</h2>
+              <p class="muted">Destinazioni locali, NFS o S3-compatible con deduplicazione e cifratura AES-256.</p>
+            </div>
+            <button type="button" id="new-repo-btn" class="btn btn-primary">+ Nuovo Repository</button>
+          </header>
+          <div id="repos-list" class="panel"></div>
+        </section>
+
+        <!-- VIEW 4: RECOVERY POINTS -->
+        <section id="view-snapshots" class="view" hidden>
+          <header class="view-header">
+            <div>
+              <h2>Punti di Ripristino &amp; Restore</h2>
+              <p class="muted">Esplora gli snapshot cifrati, scarica archivi .tar o ripristina direttamente su disco.</p>
+            </div>
+            <div class="inline-controls">
+              <select id="snap-repo-select" class="input" style="width: 240px;"></select>
+              <button type="button" id="refresh-snaps-btn" class="btn btn-outline">Aggiorna</button>
+            </div>
+          </header>
+          <div id="snapshots-table" class="panel"></div>
+        </section>
+
+        <!-- VIEW 5: DOCKER INVENTORY -->
+        <section id="view-containers" class="view" hidden>
+          <header class="view-header">
+            <div>
+              <h2>Inventario Docker</h2>
+              <p class="muted">Auto-discovery di container, stack Compose e volumi persistenti collegati.</p>
+            </div>
+            <div class="inline-controls">
+              <select id="docker-node-select" class="input" style="width: 220px;"><option value="">Nodo Locale</option></select>
+              <button type="button" id="refresh-docker-btn" class="btn btn-outline">Riscansiona Nodo</button>
+            </div>
+          </header>
+          <div id="containers-table" class="panel"></div>
+        </section>
+
+        <!-- VIEW 5B: REMOTE AGENT NODES -->
+        <section id="view-nodes" class="view" hidden>
+          <header class="view-header">
+            <div>
+              <h2>Nodi Remoti &amp; Media Agent</h2>
+              <p class="muted">Collega gli altri host Docker tramite <code>lanterna-agent</code> (es. su Tailscale) per backup centralizzati.</p>
+            </div>
+            <div class="inline-controls">
+              <button type="button" id="show-agent-compose-btn" class="btn btn-outline">Compose Agent</button>
+              <button type="button" id="new-node-btn" class="btn btn-primary">+ Aggiungi Nodo</button>
+            </div>
+          </header>
+          <div id="nodes-list" class="panel"></div>
+        </section>
+
+        <!-- VIEW 6: ACTIVITY & LOGS -->
+        <section id="view-runs" class="view" hidden>
+          <header class="view-header">
+            <div>
+              <h2>Attività &amp; Log Esecuzioni</h2>
+              <p class="muted">Registro completo dei job manuali e schedulati con output Restic dettagliato.</p>
+            </div>
+            <button type="button" id="refresh-runs-btn" class="btn btn-outline">Aggiorna</button>
+          </header>
+          <div id="runs-table" class="panel"></div>
+        </section>
+
+        <!-- VIEW 7: NOTIFICATIONS -->
+        <section id="view-notifications" class="view" hidden>
+          <header class="view-header">
+            <div>
+              <h2>Notifiche &amp; Integrazione Monitoraggio</h2>
+              <p class="muted">Configura l'invio automatico degli esiti via SMTP, SNMP Trap v2c e Zabbix Trapper.</p>
+            </div>
+            <button type="submit" form="notifications-form" class="btn btn-primary">Salva Configurazione</button>
+          </header>
+
+          <form id="notifications-form" class="stack-list">
+            <div class="panel">
+              <div class="panel-head">
+                <div style="display:flex;align-items:center;gap:0.6rem;">
+                  <h3>Email (SMTP)</h3>
+                  <span id="badge-smtp" class="status-pill">Disattivo</span>
+                </div>
+                <button type="button" class="btn btn-sm btn-outline" data-test-channel="smtp">Invia Email di Test</button>
+              </div>
+              <div class="panel-body">
+                <label class="checkbox-row" style="margin-bottom:0.85rem;">
+                  <input type="checkbox" id="notif-smtp-enabled" />
+                  <span>Abilita notifiche Email SMTP al termine dei job</span>
+                </label>
+                <div class="form-grid-3">
+                  <div class="field"><label for="notif-smtp-host">Server SMTP</label><input type="text" id="notif-smtp-host" placeholder="smtp.example.org" /></div>
+                  <div class="field"><label for="notif-smtp-port">Porta</label><input type="number" id="notif-smtp-port" min="1" max="65535" value="587" /></div>
+                  <div class="field"><label for="notif-smtp-security">Sicurezza</label><select id="notif-smtp-security"><option value="starttls">STARTTLS (587)</option><option value="ssl">SSL / TLS (465)</option><option value="none">Nessuna (25)</option></select></div>
+                </div>
+                <div class="form-grid-2">
+                  <div class="field"><label for="notif-smtp-user">Username (opz.)</label><input type="text" id="notif-smtp-user" autocomplete="off" /></div>
+                  <div class="field"><label for="notif-smtp-pass">Password SMTP (opz.)</label><input type="password" id="notif-smtp-pass" autocomplete="new-password" placeholder="••••••••" /><small id="notif-smtp-pass-hint" class="muted"></small></div>
+                </div>
+                <div class="form-grid-3">
+                  <div class="field"><label for="notif-smtp-from">Mittente (From)</label><input type="text" id="notif-smtp-from" placeholder="Lanterna &lt;lanterna@example.org&gt;" /></div>
+                  <div class="field"><label for="notif-smtp-to">Destinatari (virgola)</label><input type="text" id="notif-smtp-to" placeholder="admin@example.org" /></div>
+                  <div class="field"><label for="notif-smtp-on">Condizione invio</label><select id="notif-smtp-on"><option value="always">Sempre (successo ed errore)</option><option value="failure">Solo in caso di errore</option><option value="success">Solo in caso di successo</option></select></div>
+                </div>
+              </div>
+            </div>
+
+            <div class="panel">
+              <div class="panel-head">
+                <div style="display:flex;align-items:center;gap:0.6rem;">
+                  <h3>SNMP Trap (v2c)</h3>
+                  <span id="badge-snmp" class="status-pill">Disattivo</span>
+                </div>
+                <button type="button" class="btn btn-sm btn-outline" data-test-channel="snmp">Invia SNMP Trap di Test</button>
+              </div>
+              <div class="panel-body">
+                <label class="checkbox-row" style="margin-bottom:0.85rem;">
+                  <input type="checkbox" id="notif-snmp-enabled" />
+                  <span>Abilita invio SNMP Trap UDP v2c</span>
+                </label>
+                <div class="form-grid-3">
+                  <div class="field"><label for="notif-snmp-host">Host / IP Destinatario</label><input type="text" id="notif-snmp-host" placeholder="100.87.60.22" /></div>
+                  <div class="field"><label for="notif-snmp-port">Porta UDP</label><input type="number" id="notif-snmp-port" min="1" max="65535" value="162" /></div>
+                  <div class="field"><label for="notif-snmp-community">Community</label><input type="text" id="notif-snmp-community" value="public" /></div>
+                </div>
+                <div class="form-grid-2">
+                  <div class="field"><label for="notif-snmp-oid">Enterprise OID base</label><input type="text" id="notif-snmp-oid" class="mono" value="1.3.6.1.4.1.99999.1" /></div>
+                  <div class="field"><label for="notif-snmp-on">Condizione invio</label><select id="notif-snmp-on"><option value="always">Sempre (successo ed errore)</option><option value="failure">Solo in caso di errore</option><option value="success">Solo in caso di successo</option></select></div>
+                </div>
+              </div>
+            </div>
+
+            <div class="panel">
+              <div class="panel-head">
+                <div style="display:flex;align-items:center;gap:0.6rem;">
+                  <h3>Zabbix Trapper</h3>
+                  <span id="badge-zabbix" class="status-pill">Disattivo</span>
+                </div>
+                <button type="button" class="btn btn-sm btn-outline" data-test-channel="zabbix">Invia Zabbix Trap di Test</button>
+              </div>
+              <div class="panel-body">
+                <label class="checkbox-row" style="margin-bottom:0.85rem;">
+                  <input type="checkbox" id="notif-zabbix-enabled" />
+                  <span>Abilita invio diretto verso Zabbix Server / Proxy (TCP 10051)</span>
+                </label>
+                <div class="form-grid-3">
+                  <div class="field"><label for="notif-zabbix-host">Host Zabbix Server / Proxy</label><input type="text" id="notif-zabbix-host" placeholder="100.87.60.22" /></div>
+                  <div class="field"><label for="notif-zabbix-port">Porta TCP</label><input type="number" id="notif-zabbix-port" min="1" max="65535" value="10051" /></div>
+                  <div class="field"><label for="notif-zabbix-on">Condizione invio</label><select id="notif-zabbix-on"><option value="always">Sempre (successo ed errore)</option><option value="failure">Solo in caso di errore</option><option value="success">Solo in caso di successo</option></select></div>
+                </div>
+                <div class="form-grid-2">
+                  <div class="field"><label for="notif-zabbix-target">Nome Host in Zabbix</label><input type="text" id="notif-zabbix-target" class="mono" value="lanterna" /></div>
+                  <div class="field"><label for="notif-zabbix-key">Item Key (Zabbix trapper)</label><input type="text" id="notif-zabbix-key" class="mono" value="lanterna.backup.status" /></div>
+                </div>
+              </div>
+            </div>
+          </form>
+        </section>
+      </main>
+    </div>
   </div>
 
   <!-- MODAL: CREATE REPOSITORY -->
   <div id="repo-modal" class="modal-backdrop" hidden>
     <div class="modal">
-      <div class="modal-head">
-        <h3>Nuovo Repository di Backup</h3>
-        <button type="button" class="close-modal" data-close="repo-modal">&times;</button>
-      </div>
+      <div class="modal-head"><h3>Nuovo Storage Repository</h3><button type="button" class="close-modal" data-close="repo-modal">&times;</button></div>
       <form id="repo-form">
         <div class="form-grid-2">
-          <div class="field">
-            <label for="repo-name">Nome identificativo *</label>
-            <input type="text" id="repo-name" required placeholder="Es. NAS Locale o Bucket S3 Offsite" />
-          </div>
-          <div class="field">
-            <label for="repo-type">Tipo destinazione *</label>
-            <select id="repo-type">
-              <option value="local">Cartella Locale / NFS Montata</option>
-              <option value="s3">S3 / S3-Compatible (AWS, R2, OVH, MinIO...)</option>
-            </select>
-          </div>
+          <div class="field"><label for="repo-name">Nome Repository *</label><input type="text" id="repo-name" required placeholder="Es. NAS Locale / S3 Offsite" /></div>
+          <div class="field"><label for="repo-type">Tipologia *</label><select id="repo-type"><option value="local">Directory Locale / NFS / SMB</option><option value="s3">S3 Object Storage (AWS / R2 / MinIO / OVH)</option></select></div>
         </div>
-
         <div class="field">
           <label for="repo-uri" id="repo-uri-label">Percorso nel container *</label>
           <input type="text" id="repo-uri" required placeholder="/backups/homelab" />
-          <small id="repo-uri-hint" class="muted">Per S3 es: <code>s3:https://s3.eu-south-1.amazonaws.com/mio-bucket/lanterna</code> o endpoint OVH/MinIO/R2.</small>
+          <small id="repo-uri-hint" class="muted">Per S3 es: <code>s3:https://s3.eu-south-1.amazonaws.com/mio-bucket/lanterna</code></small>
         </div>
-
         <div id="s3-fields" hidden>
           <div class="form-grid-3">
-            <div class="field">
-              <label for="repo-s3-access">Access Key ID *</label>
-              <input type="text" id="repo-s3-access" placeholder="AKIA..." />
-            </div>
-            <div class="field">
-              <label for="repo-s3-secret">Secret Access Key *</label>
-              <input type="password" id="repo-s3-secret" placeholder="••••••••" />
-            </div>
-            <div class="field">
-              <label for="repo-s3-region">Regione (opz.)</label>
-              <input type="text" id="repo-s3-region" placeholder="eu-west-1 / auto" />
-            </div>
+            <div class="field"><label for="repo-s3-access">Access Key ID *</label><input type="text" id="repo-s3-access" /></div>
+            <div class="field"><label for="repo-s3-secret">Secret Access Key *</label><input type="password" id="repo-s3-secret" /></div>
+            <div class="field"><label for="repo-s3-region">Regione (opz.)</label><input type="text" id="repo-s3-region" /></div>
           </div>
         </div>
-
-        <div class="field">
-          <label for="repo-pass">Password di cifratura Restic (AES-256) *</label>
-          <input type="password" id="repo-pass" required minlength="6" placeholder="Custodiscila con cura: necessaria per il restore!" />
-        </div>
-
-        <label class="checkbox-row">
-          <input type="checkbox" id="repo-auto-init" checked />
-          <span>Inizializza subito il repository Restic (se nuovo) o verifica la connessione</span>
-        </label>
-
+        <div class="field"><label for="repo-pass">Password di cifratura Restic (AES-256) *</label><input type="password" id="repo-pass" required minlength="6" /></div>
+        <label class="checkbox-row"><input type="checkbox" id="repo-auto-init" checked /><span>Inizializza subito il repository Restic o verifica la connessione</span></label>
         <div class="modal-actions">
           <button type="button" class="btn btn-outline" data-close="repo-modal">Annulla</button>
           <button type="submit" class="btn btn-primary">Salva Repository</button>
@@ -448,90 +394,33 @@
   <!-- MODAL: CREATE / EDIT BACKUP JOB -->
   <div id="job-modal" class="modal-backdrop" hidden>
     <div class="modal modal-lg">
-      <div class="modal-head">
-        <h3 id="job-modal-title">Nuovo Job di Backup</h3>
-        <button type="button" class="close-modal" data-close="job-modal">&times;</button>
-      </div>
+      <div class="modal-head"><h3 id="job-modal-title">Nuovo Backup Job</h3><button type="button" class="close-modal" data-close="job-modal">&times;</button></div>
       <form id="job-form">
         <input type="hidden" id="job-id" />
         <div class="form-grid-2">
-          <div class="field">
-            <label for="job-name">Nome Job *</label>
-            <input type="text" id="job-name" required placeholder="Es. Backup Notturno Infrastruttura" />
-          </div>
-          <div class="field">
-            <label for="job-repo">Repository Destinazione *</label>
-            <select id="job-repo" required></select>
-          </div>
+          <div class="field"><label for="job-name">Nome Job *</label><input type="text" id="job-name" required placeholder="Es. Backup Notturno Infrastruttura" /></div>
+          <div class="field"><label for="job-repo">Repository Destinazione *</label><select id="job-repo" required></select></div>
         </div>
-
+        <div class="form-grid-3">
+          <div class="field"><label for="job-node">Nodo Target *</label><select id="job-node"><option value="">Nodo Locale (questo server)</option></select></div>
+          <div class="field"><label for="job-sel-mode">Ambito Protezione *</label><select id="job-sel-mode"><option value="stacks">Stack Docker Compose specifici</option><option value="containers">Singoli Container specifici</option><option value="all">Tutti i Container del nodo (escluso Lanterna)</option></select></div>
+          <div class="field"><label for="job-consistency">Consistenza *</label><select id="job-consistency"><option value="hot">Hot Backup (a caldo, zero downtime)</option><option value="stop">Stop &amp; Snapshot (arresta e riavvia)</option></select></div>
+        </div>
+        <div id="job-targets-box" class="field"><label>Seleziona target</label><div id="job-targets-list" class="targets-checklist"></div></div>
         <div class="form-grid-2">
-          <div class="field">
-            <label for="job-sel-mode">Cosa proteggere *</label>
-            <select id="job-sel-mode">
-              <option value="stacks">Stack Docker Compose specifici</option>
-              <option value="containers">Singoli Container specifici</option>
-              <option value="all">Tutti i Container del nodo (escluso Lanterna)</option>
-            </select>
-          </div>
-          <div class="field">
-            <label for="job-consistency">Modalità di consistenza *</label>
-            <select id="job-consistency">
-              <option value="hot">Hot Backup (a caldo, zero downtime)</option>
-              <option value="stop">Stop &amp; Snapshot (arresta durante il backup e riavvia)</option>
-            </select>
-          </div>
+          <div class="field"><label for="job-cron-preset">Pianificazione rapida</label><select id="job-cron-preset"><option value="0 2 * * *">Ogni notte alle 02:00</option><option value="0 3 * * *">Ogni notte alle 03:00</option><option value="0 */6 * * *">Ogni 6 ore</option><option value="0 */12 * * *">Ogni 12 ore</option><option value="0 3 * * 0">Settimanale (Domenica 03:00)</option><option value="custom">Espressione Cron personalizzata</option></select></div>
+          <div class="field"><label for="job-cron">Espressione Cron (5 campi) *</label><input type="text" id="job-cron" class="mono" required value="0 2 * * *" /></div>
         </div>
-
-        <div id="job-targets-box" class="field">
-          <label>Seleziona target</label>
-          <div id="job-targets-list" class="targets-checklist"></div>
-        </div>
-
-        <div class="form-grid-2">
-          <div class="field">
-            <label for="job-cron-preset">Pianificazione rapida</label>
-            <select id="job-cron-preset">
-              <option value="0 2 * * *">Ogni notte alle 02:00</option>
-              <option value="0 3 * * *">Ogni notte alle 03:00</option>
-              <option value="0 */6 * * *">Ogni 6 ore</option>
-              <option value="0 */12 * * *">Ogni 12 ore</option>
-              <option value="0 3 * * 0">Settimanale (Domenica 03:00)</option>
-              <option value="custom">Espressione Cron personalizzata</option>
-            </select>
-          </div>
-          <div class="field">
-            <label for="job-cron">Espressione Cron (5 campi) *</label>
-            <input type="text" id="job-cron" class="mono" required value="0 2 * * *" />
-          </div>
-        </div>
-
         <div class="retention-box">
-          <span class="eyebrow">Retention Policy (Restic Forget &amp; Prune)</span>
+          <span class="eyebrow">Retention Policy (GFS + Prune)</span>
           <div class="form-grid-4">
-            <div class="field">
-              <label for="job-keep-last">Ultimi</label>
-              <input type="number" id="job-keep-last" min="0" value="7" />
-            </div>
-            <div class="field">
-              <label for="job-keep-daily">Giornalieri</label>
-              <input type="number" id="job-keep-daily" min="0" value="7" />
-            </div>
-            <div class="field">
-              <label for="job-keep-weekly">Settimanali</label>
-              <input type="number" id="job-keep-weekly" min="0" value="4" />
-            </div>
-            <div class="field">
-              <label for="job-keep-monthly">Mensili</label>
-              <input type="number" id="job-keep-monthly" min="0" value="6" />
-            </div>
+            <div class="field"><label for="job-keep-last">Ultimi</label><input type="number" id="job-keep-last" min="0" value="7" /></div>
+            <div class="field"><label for="job-keep-daily">Giornalieri</label><input type="number" id="job-keep-daily" min="0" value="7" /></div>
+            <div class="field"><label for="job-keep-weekly">Settimanali</label><input type="number" id="job-keep-weekly" min="0" value="4" /></div>
+            <div class="field"><label for="job-keep-monthly">Mensili</label><input type="number" id="job-keep-monthly" min="0" value="6" /></div>
           </div>
-          <label class="checkbox-row">
-            <input type="checkbox" id="job-prune" checked />
-            <span>Esegui <code>--prune</code> automatico per liberare spazio su disco/S3</span>
-          </label>
+          <label class="checkbox-row"><input type="checkbox" id="job-prune" checked /><span>Esegui <code>--prune</code> automatico per liberare spazio</span></label>
         </div>
-
         <div class="modal-actions">
           <button type="button" class="btn btn-outline" data-close="job-modal">Annulla</button>
           <button type="submit" class="btn btn-primary">Salva Job</button>
@@ -543,11 +432,47 @@
   <!-- MODAL: RUN LOG VIEWER -->
   <div id="log-modal" class="modal-backdrop" hidden>
     <div class="modal modal-lg">
-      <div class="modal-head">
-        <h3 id="log-modal-title">Dettaglio Esecuzione</h3>
-        <button type="button" class="close-modal" data-close="log-modal">&times;</button>
-      </div>
+      <div class="modal-head"><h3 id="log-modal-title">Log Esecuzione</h3><button type="button" class="close-modal" data-close="log-modal">&times;</button></div>
       <pre id="log-modal-pre" class="log-viewer mono"></pre>
+    </div>
+  </div>
+
+  <!-- MODAL: ADD REMOTE NODE -->
+  <div id="node-modal" class="modal-backdrop" hidden>
+    <div class="modal">
+      <div class="modal-head"><h3>Aggiungi Nodo Remoto (Media Agent)</h3><button type="button" class="close-modal" data-close="node-modal">&times;</button></div>
+      <form id="node-form">
+        <div class="field"><label for="node-name">Nome Nodo *</label><input type="text" id="node-name" required placeholder="Es. node-ovh-01" /></div>
+        <div class="field"><label for="node-url">URL Agent (IP/Hostname Tailscale) *</label><input type="text" id="node-url" required placeholder="http://100.x.y.z:8091" /></div>
+        <div class="field"><label for="node-token">Token Agent (LANTERNA_AGENT_TOKEN) *</label><input type="password" id="node-token" required minlength="6" placeholder="••••••••" /></div>
+        <div class="modal-actions">
+          <button type="button" class="btn btn-outline" data-close="node-modal">Annulla</button>
+          <button type="submit" class="btn btn-primary">Registra e Testa</button>
+        </div>
+      </form>
+    </div>
+  </div>
+
+  <!-- MODAL: AGENT COMPOSE -->
+  <div id="agent-compose-modal" class="modal-backdrop" hidden>
+    <div class="modal modal-lg">
+      <div class="modal-head"><h3>Deploy Media Agent (Komodo / Docker Compose)</h3><button type="button" class="close-modal" data-close="agent-compose-modal">&times;</button></div>
+      <p class="muted" style="margin-bottom:0.75rem;">Copia questo stack sui tuoi altri nodi Docker. Usa un repository S3 o NFS condiviso per i job multi-nodo.</p>
+      <pre class="log-viewer mono">services:
+  lanterna-agent:
+    image: ghcr.io/stevaz014/lanterna-agent:latest
+    container_name: lanterna-agent
+    restart: unless-stopped
+    ports:
+      - "8091:8091"
+    environment:
+      TZ: Europe/Rome
+      LANTERNA_AGENT_TOKEN: cambia_questo_token_segreto
+    volumes:
+      - /var/run/docker.sock:/var/run/docker.sock
+      - /:/host/rootfs:ro
+    labels:
+      - "lanterna.skip=true"</pre>
     </div>
   </div>
 

@@ -4,6 +4,7 @@ from contextlib import asynccontextmanager
 from pathlib import Path
 from typing import Any
 
+import httpx
 from fastapi import Cookie, Depends, FastAPI, HTTPException, Request, Response, status
 from fastapi.responses import FileResponse, StreamingResponse
 from fastapi.staticfiles import StaticFiles
@@ -40,6 +41,7 @@ class RepositoryCreatePayload(BaseModel):
 class JobPayload(BaseModel):
     name: str = Field(..., min_length=2, max_length=80)
     repository_id: int
+    node_id: int | None = None
     selection_mode: str = Field(..., pattern="^(containers|stacks|all)$")
     targets: list[str] = Field(default_factory=list)
     consistency_mode: str = Field(default="hot", pattern="^(hot|stop)$")
@@ -56,6 +58,12 @@ class JobPayload(BaseModel):
 
 class RestorePayload(BaseModel):
     target_path: str = Field(default="/restore", min_length=2)
+
+
+class NodeCreatePayload(BaseModel):
+    name: str = Field(..., min_length=2, max_length=80)
+    url: str = Field(..., min_length=7, max_length=255)
+    token: str = Field(..., min_length=6, max_length=255)
 
 
 class NotificationSettingsPayload(BaseModel):
@@ -134,6 +142,34 @@ def create_app(custom_settings: Settings | None = None) -> FastAPI:
         out["has_smtp_password"] = bool(enc)
         return out
 
+    def _sanitize_node(n: dict[str, Any]) -> dict[str, Any]:
+        out = dict(n)
+        out.pop("token_enc", None)
+        return out
+
+    def _probe_remote_node(node: dict[str, Any]) -> dict[str, Any]:
+        token = vault.decrypt(node["token_enc"])
+        try:
+            with httpx.Client(timeout=8) as client:
+                resp = client.get(
+                    f"{node['url']}/discovery",
+                    headers={"Authorization": f"Bearer {token}"},
+                )
+            if resp.status_code >= 400:
+                raise RuntimeError(f"HTTP {resp.status_code}")
+            data = resp.json()
+            db.update_node_status(
+                node["id"],
+                status="online" if data.get("connected") else "error",
+                host_name=str(data.get("host_name") or ""),
+                containers_count=len(data.get("containers") or []),
+                last_error=str(data.get("error") or ""),
+            )
+            return data
+        except Exception as exc:
+            db.update_node_status(node["id"], status="offline", last_error=str(exc))
+            return {"connected": False, "error": f"Agent non raggiungibile: {exc}", "containers": [], "stacks": []}
+
     def _enrich_job(j: dict[str, Any]) -> dict[str, Any]:
         out = dict(j)
         out["next_run_at"] = orchestrator.get_next_run_iso(out["id"])
@@ -205,8 +241,45 @@ def create_app(custom_settings: Settings | None = None) -> FastAPI:
         }
 
     @app.get("/api/docker/discovery")
-    def docker_discovery(_user: str = Depends(require_user)) -> dict[str, Any]:
-        return docker_svc.list_containers_and_stacks()
+    def docker_discovery(node_id: int | None = None, _user: str = Depends(require_user)) -> dict[str, Any]:
+        if node_id is None:
+            return docker_svc.list_containers_and_stacks()
+        node = db.get_node(node_id)
+        if not node:
+            raise HTTPException(status_code=404, detail="Nodo non trovato.")
+        return _probe_remote_node(node)
+
+    # ---- Remote Agent Nodes ----
+    @app.get("/api/nodes")
+    def list_nodes(_user: str = Depends(require_user)) -> list[dict[str, Any]]:
+        return [_sanitize_node(n) for n in db.list_nodes()]
+
+    @app.post("/api/nodes", status_code=status.HTTP_201_CREATED)
+    def create_node(payload: NodeCreatePayload, _user: str = Depends(require_user)) -> dict[str, Any]:
+        url = payload.url.strip().rstrip("/")
+        if not url.startswith(("http://", "https://")):
+            raise HTTPException(status_code=400, detail="L'URL dell'agent deve iniziare con http:// o https://")
+        try:
+            node = db.create_node(name=payload.name, url=url, token_enc=vault.encrypt(payload.token.strip()))
+        except Exception as exc:
+            raise HTTPException(status_code=400, detail=f"Impossibile registrare il nodo: {exc}") from exc
+        _probe_remote_node(node)
+        return _sanitize_node(db.get_node(node["id"]) or node)
+
+    @app.post("/api/nodes/{node_id}/test")
+    def test_node(node_id: int, _user: str = Depends(require_user)) -> dict[str, Any]:
+        node = db.get_node(node_id)
+        if not node:
+            raise HTTPException(status_code=404, detail="Nodo non trovato.")
+        _probe_remote_node(node)
+        return _sanitize_node(db.get_node(node_id) or node)
+
+    @app.delete("/api/nodes/{node_id}")
+    def delete_node(node_id: int, _user: str = Depends(require_user)) -> dict[str, Any]:
+        if not db.get_node(node_id):
+            raise HTTPException(status_code=404, detail="Nodo non trovato.")
+        db.delete_node(node_id)
+        return {"ok": True}
 
     # ---- Repositories ----
     @app.get("/api/repositories")
@@ -345,6 +418,8 @@ def create_app(custom_settings: Settings | None = None) -> FastAPI:
 
         if not db.get_repository(payload.repository_id):
             raise HTTPException(status_code=404, detail="Repository selezionato non esistente.")
+        if payload.node_id is not None and not db.get_node(payload.node_id):
+            raise HTTPException(status_code=404, detail="Nodo remoto selezionato non esistente.")
 
         try:
             job = db.create_job(payload.model_dump())
@@ -358,6 +433,8 @@ def create_app(custom_settings: Settings | None = None) -> FastAPI:
     def update_job(job_id: int, payload: JobPayload, _user: str = Depends(require_user)) -> dict[str, Any]:
         if not db.get_job(job_id):
             raise HTTPException(status_code=404, detail="Job non trovato.")
+        if payload.node_id is not None and not db.get_node(payload.node_id):
+            raise HTTPException(status_code=404, detail="Nodo remoto selezionato non esistente.")
         if payload.selection_mode != "all" and not payload.targets:
             raise HTTPException(status_code=400, detail="Seleziona almeno un container o uno stack.")
         try:
@@ -392,6 +469,8 @@ def create_app(custom_settings: Settings | None = None) -> FastAPI:
     def delete_job(job_id: int, _user: str = Depends(require_user)) -> dict[str, Any]:
         if not db.get_job(job_id):
             raise HTTPException(status_code=404, detail="Job non trovato.")
+        if payload.node_id is not None and not db.get_node(payload.node_id):
+            raise HTTPException(status_code=404, detail="Nodo remoto selezionato non esistente.")
         db.delete_job(job_id)
         orchestrator.reload_schedules()
         return {"ok": True}

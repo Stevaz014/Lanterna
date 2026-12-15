@@ -50,10 +50,24 @@ class Database:
                     created_at TEXT NOT NULL
                 );
 
+                CREATE TABLE IF NOT EXISTS nodes (
+                    id INTEGER PRIMARY KEY AUTOINCREMENT,
+                    name TEXT NOT NULL UNIQUE,
+                    url TEXT NOT NULL,
+                    token_enc TEXT NOT NULL,
+                    status TEXT NOT NULL DEFAULT 'unknown',
+                    host_name TEXT NOT NULL DEFAULT '',
+                    containers_count INTEGER NOT NULL DEFAULT 0,
+                    last_seen_at TEXT,
+                    last_error TEXT NOT NULL DEFAULT '',
+                    created_at TEXT NOT NULL
+                );
+
                 CREATE TABLE IF NOT EXISTS jobs (
                     id INTEGER PRIMARY KEY AUTOINCREMENT,
                     name TEXT NOT NULL UNIQUE,
                     repository_id INTEGER NOT NULL REFERENCES repositories(id) ON DELETE RESTRICT,
+                    node_id INTEGER REFERENCES nodes(id) ON DELETE SET NULL,
                     selection_mode TEXT NOT NULL CHECK(selection_mode IN ('containers', 'stacks', 'all')),
                     targets_json TEXT NOT NULL DEFAULT '[]',
                     consistency_mode TEXT NOT NULL CHECK(consistency_mode IN ('hot', 'stop')) DEFAULT 'hot',
@@ -120,6 +134,9 @@ class Database:
                 """,
                 (utcnow_iso(),),
             )
+            cols = {r[1] for r in conn.execute("PRAGMA table_info(jobs)").fetchall()}
+            if "node_id" not in cols:
+                conn.execute("ALTER TABLE jobs ADD COLUMN node_id INTEGER REFERENCES nodes(id) ON DELETE SET NULL")
 
     # ---- Repositories ----
     def list_repositories(self) -> list[dict[str, Any]]:
@@ -180,9 +197,11 @@ class Database:
         with self.connect() as conn:
             rows = conn.execute(
                 """
-                SELECT j.*, r.name AS repository_name, r.repo_type AS repository_type
+                SELECT j.*, r.name AS repository_name, r.repo_type AS repository_type,
+                       n.name AS node_name
                 FROM jobs j
                 LEFT JOIN repositories r ON r.id = j.repository_id
+                LEFT JOIN nodes n ON n.id = j.node_id
                 ORDER BY j.name ASC
                 """
             ).fetchall()
@@ -199,9 +218,11 @@ class Database:
         with self.connect() as conn:
             row = conn.execute(
                 """
-                SELECT j.*, r.name AS repository_name, r.repo_type AS repository_type
+                SELECT j.*, r.name AS repository_name, r.repo_type AS repository_type,
+                       n.name AS node_name
                 FROM jobs j
                 LEFT JOIN repositories r ON r.id = j.repository_id
+                LEFT JOIN nodes n ON n.id = j.node_id
                 WHERE j.id = ?
                 """,
                 (job_id,),
@@ -220,14 +241,15 @@ class Database:
             cur = conn.execute(
                 """
                 INSERT INTO jobs (
-                    name, repository_id, selection_mode, targets_json, consistency_mode,
+                    name, repository_id, node_id, selection_mode, targets_json, consistency_mode,
                     pre_hook_cmd, post_hook_cmd, cron_expr, enabled,
                     keep_last, keep_daily, keep_weekly, keep_monthly, prune_after, created_at
-                ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
                 """,
                 (
                     data["name"],
                     int(data["repository_id"]),
+                    int(data["node_id"]) if data.get("node_id") else None,
                     data["selection_mode"],
                     json.dumps(data.get("targets", [])),
                     data.get("consistency_mode", "hot"),
@@ -251,7 +273,7 @@ class Database:
             conn.execute(
                 """
                 UPDATE jobs SET
-                    name = ?, repository_id = ?, selection_mode = ?, targets_json = ?,
+                    name = ?, repository_id = ?, node_id = ?, selection_mode = ?, targets_json = ?,
                     consistency_mode = ?, pre_hook_cmd = ?, post_hook_cmd = ?, cron_expr = ?,
                     enabled = ?, keep_last = ?, keep_daily = ?, keep_weekly = ?, keep_monthly = ?, prune_after = ?
                 WHERE id = ?
@@ -259,6 +281,7 @@ class Database:
                 (
                     data["name"],
                     int(data["repository_id"]),
+                    int(data["node_id"]) if data.get("node_id") else None,
                     data["selection_mode"],
                     json.dumps(data.get("targets", [])),
                     data.get("consistency_mode", "hot"),
@@ -412,3 +435,51 @@ class Database:
                 ),
             )
         return self.get_notification_settings()
+
+    # ---- Remote Agent Nodes ----
+    def list_nodes(self) -> list[dict[str, Any]]:
+        with self.connect() as conn:
+            rows = conn.execute("SELECT * FROM nodes ORDER BY name ASC").fetchall()
+            return [dict(r) for r in rows]
+
+    def get_node(self, node_id: int) -> dict[str, Any] | None:
+        with self.connect() as conn:
+            row = conn.execute("SELECT * FROM nodes WHERE id = ?", (node_id,)).fetchone()
+            return dict(row) if row else None
+
+    def create_node(self, *, name: str, url: str, token_enc: str) -> dict[str, Any]:
+        now = utcnow_iso()
+        with self.connect() as conn:
+            cur = conn.execute(
+                """
+                INSERT INTO nodes (name, url, token_enc, status, created_at)
+                VALUES (?, ?, ?, 'unknown', ?)
+                """,
+                (name.strip(), url.strip().rstrip("/"), token_enc, now),
+            )
+            nid = int(cur.lastrowid)
+        return self.get_node(nid)  # type: ignore[return-value]
+
+    def update_node_status(
+        self,
+        node_id: int,
+        *,
+        status: str,
+        host_name: str = "",
+        containers_count: int = 0,
+        last_error: str = "",
+    ) -> None:
+        with self.connect() as conn:
+            conn.execute(
+                """
+                UPDATE nodes SET
+                    status = ?, host_name = ?, containers_count = ?,
+                    last_seen_at = ?, last_error = ?
+                WHERE id = ?
+                """,
+                (status, host_name, containers_count, utcnow_iso(), last_error, node_id),
+            )
+
+    def delete_node(self, node_id: int) -> None:
+        with self.connect() as conn:
+            conn.execute("DELETE FROM nodes WHERE id = ?", (node_id,))

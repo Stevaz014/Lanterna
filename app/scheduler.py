@@ -9,6 +9,7 @@ from datetime import datetime
 from typing import Any
 from zoneinfo import ZoneInfo
 
+import httpx
 from apscheduler.schedulers.background import BackgroundScheduler
 from apscheduler.triggers.cron import CronTrigger
 
@@ -128,58 +129,112 @@ class BackupOrchestrator:
         containers_count = 0
 
         try:
-            # 1. Ensure Restic repository is initialized
-            init_msg = self.restic_svc.init_or_verify(repo)
-            self.db.update_repository_status(repo["id"], "ready")
-            logs.append(f"[Restic] {init_msg}")
-
-            # 2. Discover target containers
-            containers = self.docker_svc.resolve_target_containers(job["selection_mode"], job["targets"])
-            containers_count = len(containers)
-            if containers_count == 0:
-                raise RuntimeError("Nessun container trovato per i criteri selezionati nel job.")
-
-            names_str = ", ".join(c.name for c in containers)
-            logs.append(f"[Docker] Container selezionati ({containers_count}): {names_str}")
-
-            # 3. Optional job-level pre-hook & per-container label pre-hooks (while containers are running)
-            if job.get("pre_hook_cmd"):
-                logs.append(f"[Hook] Esecuzione pre-hook job: {job['pre_hook_cmd']}")
-                hp = subprocess.run(job["pre_hook_cmd"], shell=True, capture_output=True, text=True, timeout=300)
-                if hp.returncode != 0:
-                    raise RuntimeError(f"Pre-hook fallito: {(hp.stderr or hp.stdout).strip()}")
-
-            for c in containers:
-                lbl_hook = (c.attrs.get("Config", {}).get("Labels") or {}).get("lanterna.pre_backup", "")
-                if lbl_hook and c.status == "running":
-                    logs.append(f"[Hook] Pre-backup container {c.name}: {lbl_hook}")
-                    self.docker_svc.run_container_hook(c, lbl_hook)
-
-            # 4. Consistency mode: stop running containers gracefully if 'stop'
-            if job["consistency_mode"] == "stop":
-                for c in containers:
-                    c.reload()
-                    if c.status == "running":
-                        logs.append(f"[Consistency] Arresto temporaneo container '{c.name}'...")
-                        c.stop(timeout=25)
-                        stopped_containers.append(c)
-
-            # 5. Resolve persistent volume & bind-mount paths + inspect metadata
-            backup_paths = self.docker_svc.prepare_backup_sources(containers, staging_job_dir, logs)
-
-            # 6. Execute encrypted Restic backup
             job_tag = f"job:{job['name']}"
-            tags = ["lanterna", job_tag, *[f"container:{c.name}" for c in containers]]
-            snapshot_id, summary = self.restic_svc.backup(repo, backup_paths, tags=tags)
-            logs.append(f"[Restic] {summary}")
+            node_id = job.get("node_id")
 
-            # 7. Restart stopped containers immediately before running retention/prune
-            while stopped_containers:
-                c = stopped_containers.pop()
-                logs.append(f"[Consistency] Riavvio container '{c.name}'...")
-                c.start()
+            if node_id:
+                node = self.db.get_node(int(node_id))
+                if not node:
+                    raise RuntimeError(f"Nodo remoto ID {node_id} non trovato.")
+                logs[0] = (
+                    f"[Lanterna] Avvio job '{job['name']}' ({trigger_type}) "
+                    f"su nodo '{node['name']}' -> Repository '{repo['name']}'"
+                )
+                token = self.restic_svc.vault.decrypt(node["token_enc"])
+                repo_payload = {
+                    "repo_type": repo["repo_type"],
+                    "uri": repo["uri"],
+                    "s3_region": repo.get("s3_region", ""),
+                    "s3_access_key": repo.get("s3_access_key", ""),
+                    "s3_secret_key": self.restic_svc.vault.decrypt(repo.get("s3_secret_key_enc", "")),
+                    "restic_password": self.restic_svc.vault.decrypt(repo["restic_password_enc"]),
+                }
+                tags = ["lanterna", f"node:{node['name']}", job_tag]
+                with httpx.Client(timeout=3600) as client:
+                    resp = client.post(
+                        f"{node['url']}/backup",
+                        headers={"Authorization": f"Bearer {token}"},
+                        json={
+                            "job_name": job["name"],
+                            "selection_mode": job["selection_mode"],
+                            "targets": job["targets"],
+                            "consistency_mode": job["consistency_mode"],
+                            "pre_hook_cmd": job.get("pre_hook_cmd", ""),
+                            "post_hook_cmd": job.get("post_hook_cmd", ""),
+                            "tags": tags,
+                            "repo": repo_payload,
+                        },
+                    )
+                if resp.status_code >= 400:
+                    err_body = resp.json() if resp.headers.get("content-type", "").startswith("application/json") else {}
+                    detail = err_body.get("detail")
+                    if isinstance(detail, dict):
+                        logs.extend(detail.get("logs") or [])
+                        raise RuntimeError(detail.get("message") or f"Errore agent HTTP {resp.status_code}")
+                    raise RuntimeError(f"Errore agent HTTP {resp.status_code}: {resp.text[:250]}")
 
-            # 8. Apply retention policy
+                res_data = resp.json()
+                snapshot_id = res_data.get("snapshot_id")
+                containers_count = int(res_data.get("containers_count") or 0)
+                logs.extend(res_data.get("logs") or [])
+                self.db.update_repository_status(repo["id"], "ready")
+            else:
+                # 1. Ensure Restic repository is initialized
+                init_msg = self.restic_svc.init_or_verify(repo)
+                self.db.update_repository_status(repo["id"], "ready")
+                logs.append(f"[Restic] {init_msg}")
+
+                # 2. Discover target containers
+                containers = self.docker_svc.resolve_target_containers(job["selection_mode"], job["targets"])
+                containers_count = len(containers)
+                if containers_count == 0:
+                    raise RuntimeError("Nessun container trovato per i criteri selezionati nel job.")
+
+                names_str = ", ".join(c.name for c in containers)
+                logs.append(f"[Docker] Container selezionati ({containers_count}): {names_str}")
+
+                # 3. Optional job-level pre-hook & per-container label pre-hooks (while containers are running)
+                if job.get("pre_hook_cmd"):
+                    logs.append(f"[Hook] Esecuzione pre-hook job: {job['pre_hook_cmd']}")
+                    hp = subprocess.run(job["pre_hook_cmd"], shell=True, capture_output=True, text=True, timeout=300)
+                    if hp.returncode != 0:
+                        raise RuntimeError(f"Pre-hook fallito: {(hp.stderr or hp.stdout).strip()}")
+
+                for c in containers:
+                    lbl_hook = (c.attrs.get("Config", {}).get("Labels") or {}).get("lanterna.pre_backup", "")
+                    if lbl_hook and c.status == "running":
+                        logs.append(f"[Hook] Pre-backup container {c.name}: {lbl_hook}")
+                        self.docker_svc.run_container_hook(c, lbl_hook)
+
+                # 4. Consistency mode: stop running containers gracefully if 'stop'
+                if job["consistency_mode"] == "stop":
+                    for c in containers:
+                        c.reload()
+                        if c.status == "running":
+                            logs.append(f"[Consistency] Arresto temporaneo container '{c.name}'...")
+                            c.stop(timeout=25)
+                            stopped_containers.append(c)
+
+                # 5. Resolve persistent volume & bind-mount paths + inspect metadata
+                backup_paths = self.docker_svc.prepare_backup_sources(containers, staging_job_dir, logs)
+
+                # 6. Execute encrypted Restic backup
+                tags = ["lanterna", job_tag, *[f"container:{c.name}" for c in containers]]
+                snapshot_id, summary = self.restic_svc.backup(repo, backup_paths, tags=tags)
+                logs.append(f"[Restic] {summary}")
+
+                # 7. Restart stopped containers immediately before running retention/prune
+                while stopped_containers:
+                    c = stopped_containers.pop()
+                    logs.append(f"[Consistency] Riavvio container '{c.name}'...")
+                    c.start()
+
+                # 9. Optional post-hook
+                if job.get("post_hook_cmd"):
+                    logs.append(f"[Hook] Esecuzione post-hook job: {job['post_hook_cmd']}")
+                    subprocess.run(job["post_hook_cmd"], shell=True, capture_output=True, text=True, timeout=300)
+
+            # 8. Apply retention policy centrally
             ret_msg = self.restic_svc.apply_retention(
                 repo,
                 job_tag=job_tag,
@@ -190,11 +245,6 @@ class BackupOrchestrator:
                 prune=job["prune_after"],
             )
             logs.append(f"[Retention] {ret_msg}")
-
-            # 9. Optional post-hook
-            if job.get("post_hook_cmd"):
-                logs.append(f"[Hook] Esecuzione post-hook job: {job['post_hook_cmd']}")
-                subprocess.run(job["post_hook_cmd"], shell=True, capture_output=True, text=True, timeout=300)
 
             logs.append("[Lanterna] Job completato con successo.")
             duration = time.monotonic() - started

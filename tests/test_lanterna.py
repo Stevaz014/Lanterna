@@ -254,3 +254,63 @@ def test_notification_packet_builders_and_filters() -> None:
     assert inner["status"] == "failed"
     assert inner["ok"] is False
     assert inner["job"] == "nightly-db"
+
+
+def test_multi_node_registration_and_agent_auth(tmp_path: Path, monkeypatch) -> None:
+    from agent.main import create_agent_app
+
+    app = create_app(_make_settings(tmp_path, auth_mode="forward_auth"))
+    headers = {"X-authentik-username": "stefano"}
+
+    with TestClient(app) as client:
+        # Create repo & remote node (node won't be reachable in unit test -> offline status recorded safely)
+        repo_res = client.post(
+            "/api/repositories",
+            headers=headers,
+            json={
+                "name": "S3 Shared",
+                "repo_type": "s3",
+                "uri": "https://s3.eu-west-1.amazonaws.com/shared-bucket/lanterna",
+                "s3_access_key": "AKIA_TEST",
+                "s3_secret_key": "SECRET_TEST",
+                "restic_password": "restic-pass-123",
+                "auto_init": False,
+            },
+        )
+        assert repo_res.status_code == 201
+
+        node_res = client.post(
+            "/api/nodes",
+            headers=headers,
+            json={"name": "ovh-node-02", "url": "http://127.0.0.1:59999", "token": "super-agent-token"},
+        )
+        assert node_res.status_code == 201
+        node_body = node_res.json()
+        assert node_body["name"] == "ovh-node-02"
+        assert "token_enc" not in node_body
+        assert node_body["status"] == "offline"
+
+        # Bind backup job to remote node
+        job_res = client.post(
+            "/api/jobs",
+            headers=headers,
+            json={
+                "name": "OVH Node 02 Backup",
+                "repository_id": repo_res.json()["id"],
+                "node_id": node_body["id"],
+                "selection_mode": "all",
+                "cron_expr": "0 3 * * *",
+            },
+        )
+        assert job_res.status_code == 201
+        assert job_res.json()["node_id"] == node_body["id"]
+        assert job_res.json()["node_name"] == "ovh-node-02"
+
+    # Verify lanterna-agent token enforcement
+    monkeypatch.setenv("LANTERNA_AGENT_TOKEN", "agent-secret-token")
+    agent_app = create_agent_app()
+    with TestClient(agent_app) as agent_client:
+        assert agent_client.get("/health").status_code == 200
+        assert agent_client.get("/discovery").status_code == 401
+        assert agent_client.get("/discovery", headers={"Authorization": "Bearer wrong"}).status_code == 401
+        assert agent_client.get("/discovery", headers={"Authorization": "Bearer agent-secret-token"}).status_code == 200

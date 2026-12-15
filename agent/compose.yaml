@@ -1,0 +1,15 @@
+services:
+  lanterna-agent:
+    image: ghcr.io/stevaz014/lanterna-agent:latest
+    container_name: lanterna-agent
+    restart: unless-stopped
+    ports:
+      - "8091:8091"
+    environment:
+      TZ: Europe/Rome
+      LANTERNA_AGENT_TOKEN: ${LANTERNA_AGENT_TOKEN:-cambia_questo_token_segreto}
+    volumes:
+      - /var/run/docker.sock:/var/run/docker.sock
+      - /:/host/rootfs:ro
+    labels:
+      - "lanterna.skip=true"

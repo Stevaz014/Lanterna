@@ -2,6 +2,7 @@
   const state = {
     repos: [],
     jobs: [],
+    nodes: [],
     discovery: { containers: [], stacks: [] },
     editingJobId: null,
   };
@@ -78,7 +79,7 @@
       document.getElementById("current-username").textContent = me.username || "admin";
       document.getElementById("default-pass-warning").hidden = !me.default_password_active;
       document.getElementById("logout-btn").hidden = me.auth_mode !== "builtin";
-      await Promise.all([loadDashboard(), loadDiscovery(), loadRepositories(), loadJobs()]);
+      await Promise.all([loadDashboard(), loadNodes(), loadDiscovery(), loadRepositories(), loadJobs()]);
     } catch {
       showLogin();
     }
@@ -113,13 +114,24 @@
     document.querySelectorAll(".view").forEach((v) => {
       v.hidden = v.id !== `view-${viewName}`;
     });
+    let activeCrumb = "";
     document.querySelectorAll(".nav-item").forEach((btn) => {
-      btn.classList.toggle("active", btn.dataset.view === viewName);
+      const isActive = btn.dataset.view === viewName;
+      btn.classList.toggle("active", isActive);
+      if (isActive && btn.dataset.crumb) activeCrumb = btn.dataset.crumb;
     });
+    const crumbEl = document.getElementById("topbar-crumb");
+    if (crumbEl && activeCrumb) {
+      const parts = activeCrumb.split("/");
+      crumbEl.innerHTML = parts.length === 2
+        ? `<span>${esc(parts[0].trim())} /</span> ${esc(parts[1].trim())}`
+        : esc(activeCrumb);
+    }
     if (viewName === "dashboard") loadDashboard();
     if (viewName === "jobs") loadJobs();
     if (viewName === "repositories") loadRepositories();
     if (viewName === "containers") loadDiscovery();
+    if (viewName === "nodes") loadNodes();
     if (viewName === "runs") loadRuns();
     if (viewName === "snapshots") populateSnapshotRepoSelect();
     if (viewName === "notifications") loadNotifications();
@@ -152,6 +164,24 @@
     document.getElementById("kpi-tz").textContent = d.timezone;
     document.getElementById("kpi-runs").textContent = `${d.counts.recent_success} OK`;
     document.getElementById("kpi-failed").textContent = `${d.counts.recent_failed} errori recenti`;
+
+    // Timeline blocks
+    const tlEl = document.getElementById("dash-timeline");
+    if (tlEl) {
+      if (d.recent_runs.length === 0) {
+        tlEl.innerHTML = '<span class="muted">Nessuna esecuzione recente.</span>';
+      } else {
+        tlEl.innerHTML = [...d.recent_runs]
+          .reverse()
+          .map((r) => {
+            const cls = r.status === "success" ? "ok" : r.status === "failed" ? "err" : "running";
+            return `<button type="button" class="tl-block ${cls}" data-log-id="${r.id}" title="#${r.id} ${esc(
+              r.job_name
+            )} (${esc(r.status)}) — ${fmtDate(r.started_at)}"></button>`;
+          })
+          .join("");
+      }
+    }
 
     // Upcoming jobs
     const upEl = document.getElementById("dash-upcoming");
@@ -189,8 +219,11 @@
   }
 
   // ---- Docker Discovery ----
-  async function loadDiscovery() {
-    const data = await api("/api/docker/discovery");
+  async function loadDiscovery(explicitNodeId = undefined) {
+    const sel = document.getElementById("docker-node-select");
+    const nodeId = explicitNodeId !== undefined ? explicitNodeId : sel?.value || "";
+    const qs = nodeId ? `?node_id=${encodeURIComponent(nodeId)}` : "";
+    const data = await api(`/api/docker/discovery${qs}`);
     state.discovery = data;
     const box = document.getElementById("containers-table");
     if (!data.connected) {
@@ -218,42 +251,137 @@
       .join("")}</tbody></table></div>`;
   }
 
-  document.getElementById("refresh-docker-btn")?.addEventListener("click", loadDiscovery);
+  document.getElementById("refresh-docker-btn")?.addEventListener("click", () => loadDiscovery());
+  document.getElementById("docker-node-select")?.addEventListener("change", () => loadDiscovery());
+
+  // ---- Remote Agent Nodes ----
+  function populateNodeSelects() {
+    const opts = `<option value="">Nodo Locale (questo server)</option>${state.nodes
+      .map((n) => `<option value="${n.id}">${esc(n.name)} (${esc(n.host_name || n.status)})</option>`)
+      .join("")}`;
+    const dockerSel = document.getElementById("docker-node-select");
+    if (dockerSel) {
+      const prev = dockerSel.value;
+      dockerSel.innerHTML = opts;
+      if (prev) dockerSel.value = prev;
+    }
+    const jobSel = document.getElementById("job-node");
+    if (jobSel) {
+      const prev = jobSel.value;
+      jobSel.innerHTML = opts;
+      if (prev) jobSel.value = prev;
+    }
+  }
+
+  async function loadNodes() {
+    state.nodes = await api("/api/nodes");
+    populateNodeSelects();
+    const box = document.getElementById("nodes-list");
+    if (!box) return;
+    if (state.nodes.length === 0) {
+      box.innerHTML =
+        '<div class="empty-state">Nessun nodo remoto configurato. Clicca "+ Aggiungi Nodo" o "Compose Agent" per collegare gli altri server Docker.</div>';
+      return;
+    }
+    box.innerHTML = `<div class="table-wrap"><table><thead><tr><th>Nodo</th><th>URL Agent</th><th>Hostname</th><th>Container</th><th>Stato</th><th>Ultimo Check</th><th>Azioni</th></tr></thead><tbody>${state.nodes
+      .map(
+        (n) => `<tr>
+        <td><strong>${esc(n.name)}</strong></td>
+        <td class="mono">${esc(n.url)}</td>
+        <td class="mono">${esc(n.host_name || "—")}</td>
+        <td class="mono">${n.containers_count || 0}</td>
+        <td><span class="status-pill ${n.status === "online" ? "ok" : n.status === "offline" || n.status === "error" ? "err" : ""}">${esc(
+          n.status
+        )}</span></td>
+        <td>${fmtDate(n.last_seen_at)}</td>
+        <td><div class="row-actions">
+          <button class="btn btn-sm btn-outline" data-node-test="${n.id}">Test</button>
+          <button class="btn btn-sm btn-outline" data-node-inv="${n.id}">Inventario</button>
+          <button class="btn btn-sm btn-danger" data-node-del="${n.id}">Elimina</button>
+        </div></td>
+      </tr>`
+      )
+      .join("")}</tbody></table></div>`;
+  }
+
+  document.getElementById("new-node-btn")?.addEventListener("click", () => {
+    document.getElementById("node-form").reset();
+    document.getElementById("node-modal").hidden = false;
+  });
+
+  document.getElementById("show-agent-compose-btn")?.addEventListener("click", () => {
+    document.getElementById("agent-compose-modal").hidden = false;
+  });
+
+  document.getElementById("node-form")?.addEventListener("submit", async (e) => {
+    e.preventDefault();
+    try {
+      await api("/api/nodes", {
+        method: "POST",
+        body: JSON.stringify({
+          name: document.getElementById("node-name").value.trim(),
+          url: document.getElementById("node-url").value.trim(),
+          token: document.getElementById("node-token").value,
+        }),
+      });
+      document.getElementById("node-modal").hidden = true;
+      showToast("Nodo registrato.");
+      await loadNodes();
+    } catch (err) {
+      alert(err.message);
+    }
+  });
+
+  document.getElementById("nodes-list")?.addEventListener("click", async (e) => {
+    const testId = e.target.dataset.nodeTest;
+    const invId = e.target.dataset.nodeInv;
+    const delId = e.target.dataset.nodeDel;
+    if (testId) {
+      showToast("Verifica connessione agent...");
+      await api(`/api/nodes/${testId}/test`, { method: "POST" });
+      await loadNodes();
+    } else if (invId) {
+      switchView("containers");
+      document.getElementById("docker-node-select").value = invId;
+      await loadDiscovery(invId);
+    } else if (delId && confirm("Rimuovere questo nodo remoto da Lanterna?")) {
+      await api(`/api/nodes/${delId}`, { method: "DELETE" });
+      showToast("Nodo rimosso.");
+      await loadNodes();
+    }
+  });
 
   // ---- Repositories ----
   async function loadRepositories() {
     state.repos = await api("/api/repositories");
-    const grid = document.getElementById("repos-list");
+    const box = document.getElementById("repos-list");
     if (state.repos.length === 0) {
-      grid.innerHTML =
-        '<div class="card empty-state">Nessun repository configurato. Crea un repository Locale o S3 per iniziare.</div>';
+      box.innerHTML =
+        '<div class="empty-state">Nessun repository configurato. Crea un repository Locale o S3 per iniziare.</div>';
       return;
     }
-    grid.innerHTML = state.repos
+    box.innerHTML = `<div class="table-wrap"><table><thead><tr><th>Repository</th><th>Tipo</th><th>Destinazione / URI</th><th>Job</th><th>Stato</th><th>Ultima Verifica</th><th>Azioni</th></tr></thead><tbody>${state.repos
       .map(
-        (r) => `<article class="card repo-item">
-        <div class="repo-head">
-          <div>
-            <span class="eyebrow">${r.repo_type === "s3" ? "S3 Object Storage" : "Storage Locale / NFS"}</span>
-            <h3>${esc(r.name)}</h3>
-          </div>
-          <span class="status-pill ${r.status === "ready" ? "ok" : r.status === "error" ? "err" : ""}">${esc(
+        (r) => `<tr>
+        <td><strong>${esc(r.name)}</strong></td>
+        <td class="mono">${r.repo_type === "s3" ? "S3" : "LOCAL"}</td>
+        <td class="mono" style="max-width:340px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;" title="${esc(
+          r.uri
+        )}">${esc(r.uri)}</td>
+        <td class="mono">${r.jobs_count || 0}</td>
+        <td><span class="status-pill ${r.status === "ready" ? "ok" : r.status === "error" ? "err" : ""}">${esc(
           r.status
-        )}</span>
-        </div>
-        <p class="mono muted" style="word-break:break-all;margin-bottom:0.5rem;">${esc(r.uri)}</p>
-        <p class="muted">Job collegati: <strong>${r.jobs_count || 0}</strong> &middot; Verifica: ${fmtDate(
-          r.last_checked_at
-        )}</p>
-        <div class="item-actions">
-          <button class="btn btn-sm btn-outline" data-repo-init="${r.id}">Inizializza / Testa</button>
-          <button class="btn btn-sm btn-outline" data-repo-check="${r.id}">Check Integrità</button>
+        )}</span></td>
+        <td>${fmtDate(r.last_checked_at)}</td>
+        <td><div class="row-actions">
+          <button class="btn btn-sm btn-outline" data-repo-init="${r.id}">Init / Test</button>
+          <button class="btn btn-sm btn-outline" data-repo-check="${r.id}">Check</button>
           <button class="btn btn-sm btn-outline" data-repo-snaps="${r.id}">Snapshot</button>
           <button class="btn btn-sm btn-danger" data-repo-del="${r.id}">Elimina</button>
-        </div>
-      </article>`
+        </div></td>
+      </tr>`
       )
-      .join("");
+      .join("")}</tbody></table></div>`;
   }
 
   document.getElementById("new-repo-btn")?.addEventListener("click", () => {
@@ -331,40 +459,36 @@
     const box = document.getElementById("jobs-list");
     if (state.jobs.length === 0) {
       box.innerHTML =
-        '<div class="card empty-state">Nessun job di backup configurato. Clicca "+ Nuovo Job di Backup" per schedulare la tua prima protezione.</div>';
+        '<div class="empty-state">Nessun job di backup configurato. Clicca "+ Nuovo Job" per schedulare la prima policy.</div>';
       return;
     }
-    box.innerHTML = state.jobs
-      .map(
-        (j) => `<article class="card job-item">
-        <div class="job-head">
-          <div>
-            <span class="eyebrow">${esc(j.repository_name || "Repository")} &middot; ${
-          j.consistency_mode === "stop" ? "Stop & Snapshot" : "Hot Backup"
-        }</span>
-            <h3>${esc(j.name)}</h3>
-          </div>
-          <span class="status-pill ${j.enabled ? "ok" : ""}">${j.enabled ? "Attivo" : "In pausa"}</span>
-        </div>
-        <p class="muted">
-          <strong>Target (${esc(j.selection_mode)}):</strong> ${
-          j.selection_mode === "all" ? "Tutti i container" : esc(j.targets.join(", "))
-        }
-        </p>
-        <p class="muted mono" style="margin-top:0.25rem;">
-          Cron: <strong>${esc(j.cron_expr)}</strong> &middot; Prossima: ${fmtDate(j.next_run_at)} &middot; Ultimo esito: ${esc(
-          j.last_status || "mai eseguito"
-        )}
-        </p>
-        <div class="item-actions">
-          <button class="btn btn-sm btn-primary" data-job-run="${j.id}">▶ Esegui Ora</button>
-          <button class="btn btn-sm btn-outline" data-job-toggle="${j.id}">${j.enabled ? "Metti in pausa" : "Attiva"}</button>
-          <button class="btn btn-sm btn-outline" data-job-edit="${j.id}">Modifica</button>
-          <button class="btn btn-sm btn-danger" data-job-del="${j.id}">Elimina</button>
-        </div>
-      </article>`
-      )
-      .join("");
+    box.innerHTML = `<div class="table-wrap"><table><thead><tr><th>Job</th><th>Nodo</th><th>Repository</th><th>Target</th><th>Modalità</th><th>Cron</th><th>Prossima Esecuzione</th><th>Ultimo Esito</th><th>Stato</th><th>Azioni</th></tr></thead><tbody>${state.jobs
+      .map((j) => {
+        const targetLabel =
+          j.selection_mode === "all" ? "Tutti i container" : `${j.selection_mode}: ${j.targets.join(", ")}`;
+        const lastPill =
+          j.last_status === "success" ? "ok" : j.last_status === "failed" ? "err" : "";
+        return `<tr>
+          <td><strong>${esc(j.name)}</strong></td>
+          <td class="mono">${esc(j.node_name || "Locale")}</td>
+          <td>${esc(j.repository_name || "—")}</td>
+          <td class="mono" style="max-width:220px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;" title="${esc(
+            targetLabel
+          )}">${esc(targetLabel)}</td>
+          <td class="mono">${j.consistency_mode === "stop" ? "STOP" : "HOT"}</td>
+          <td class="mono">${esc(j.cron_expr)}</td>
+          <td>${fmtDate(j.next_run_at)}</td>
+          <td><span class="status-pill ${lastPill}">${esc(j.last_status || "mai eseguito")}</span></td>
+          <td><span class="status-pill ${j.enabled ? "ok" : ""}">${j.enabled ? "Attivo" : "In pausa"}</span></td>
+          <td><div class="row-actions">
+            <button class="btn btn-sm btn-primary" data-job-run="${j.id}">Esegui</button>
+            <button class="btn btn-sm btn-outline" data-job-toggle="${j.id}">${j.enabled ? "Pausa" : "Attiva"}</button>
+            <button class="btn btn-sm btn-outline" data-job-edit="${j.id}">Modifica</button>
+            <button class="btn btn-sm btn-danger" data-job-del="${j.id}">Elimina</button>
+          </div></td>
+        </tr>`;
+      })
+      .join("")}</tbody></table></div>`;
   }
 
   function renderJobTargetsChecklist(mode, selected = []) {
@@ -397,7 +521,7 @@
       .join("");
   }
 
-  function openJobModal(job = null) {
+  async function openJobModal(job = null) {
     if (state.repos.length === 0) {
       alert("Configura prima almeno un Repository (Locale o S3) prima di creare un Job.");
       switchView("repositories");
@@ -408,9 +532,11 @@
     document.getElementById("job-repo").innerHTML = state.repos
       .map((r) => `<option value="${r.id}">${esc(r.name)} (${r.repo_type.toUpperCase()})</option>`)
       .join("");
+    populateNodeSelects();
 
     document.getElementById("job-name").value = job ? job.name : "";
     document.getElementById("job-repo").value = job ? String(job.repository_id) : String(state.repos[0].id);
+    document.getElementById("job-node").value = job && job.node_id ? String(job.node_id) : "";
     document.getElementById("job-sel-mode").value = job ? job.selection_mode : "stacks";
     document.getElementById("job-consistency").value = job ? job.consistency_mode : "hot";
     document.getElementById("job-cron").value = job ? job.cron_expr : "0 2 * * *";
@@ -420,13 +546,19 @@
     document.getElementById("job-keep-monthly").value = job ? job.keep_monthly : 6;
     document.getElementById("job-prune").checked = job ? job.prune_after : true;
 
+    await loadDiscovery(document.getElementById("job-node").value);
     renderJobTargetsChecklist(document.getElementById("job-sel-mode").value, job ? job.targets : []);
     document.getElementById("job-modal").hidden = false;
   }
 
   document.getElementById("new-job-btn")?.addEventListener("click", async () => {
-    await Promise.all([loadRepositories(), loadDiscovery()]);
-    openJobModal(null);
+    await Promise.all([loadRepositories(), loadNodes()]);
+    await openJobModal(null);
+  });
+
+  document.getElementById("job-node")?.addEventListener("change", async (e) => {
+    await loadDiscovery(e.target.value);
+    renderJobTargetsChecklist(document.getElementById("job-sel-mode").value, []);
   });
 
   document.getElementById("job-sel-mode")?.addEventListener("change", (e) => {
@@ -447,9 +579,11 @@
         ? []
         : Array.from(document.querySelectorAll('input[name="job-target-item"]:checked')).map((el) => el.value);
 
+    const rawNodeId = document.getElementById("job-node").value;
     const payload = {
       name: document.getElementById("job-name").value,
       repository_id: Number(document.getElementById("job-repo").value),
+      node_id: rawNodeId ? Number(rawNodeId) : null,
       selection_mode: mode,
       targets,
       consistency_mode: document.getElementById("job-consistency").value,
@@ -492,9 +626,9 @@
         await api(`/api/jobs/${togId}/toggle`, { method: "POST" });
         await loadJobs();
       } else if (editId) {
-        await loadDiscovery();
+        await loadNodes();
         const job = state.jobs.find((j) => String(j.id) === String(editId));
-        if (job) openJobModal(job);
+        if (job) await openJobModal(job);
       } else if (delId && confirm("Eliminare questo job schedulato?")) {
         await api(`/api/jobs/${delId}`, { method: "DELETE" });
         showToast("Job eliminato.");
@@ -607,8 +741,23 @@
   document.getElementById("refresh-runs-btn")?.addEventListener("click", loadRuns);
 
   // ---- Notifications (SMTP & Traps) ----
+  function syncNotificationBadges(cfg) {
+    const map = [
+      ["badge-smtp", Boolean(cfg.smtp_enabled)],
+      ["badge-snmp", Boolean(cfg.snmp_enabled)],
+      ["badge-zabbix", Boolean(cfg.zabbix_enabled)],
+    ];
+    map.forEach(([id, on]) => {
+      const el = document.getElementById(id);
+      if (!el) return;
+      el.textContent = on ? "Attivo" : "Disattivo";
+      el.className = `status-pill ${on ? "ok" : ""}`;
+    });
+  }
+
   async function loadNotifications() {
     const cfg = await api("/api/notifications");
+    syncNotificationBadges(cfg);
     document.getElementById("notif-smtp-enabled").checked = Boolean(cfg.smtp_enabled);
     document.getElementById("notif-smtp-host").value = cfg.smtp_host || "";
     document.getElementById("notif-smtp-port").value = cfg.smtp_port || 587;
