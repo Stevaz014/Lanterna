@@ -8,7 +8,7 @@
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
   <link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Sans:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500&display=swap" rel="stylesheet" />
-  <link rel="stylesheet" href="/static/styles.css" />
+  <link rel="stylesheet" href="/static/styles.css?v=0.3.1" />
 </head>
 <body>
   <!-- Login Screen -->
@@ -44,7 +44,7 @@
         <img src="/static/logo.png" alt="Lanterna" width="30" height="30" />
         <div>
           <strong>Lanterna</strong>
-          <span id="app-version" class="mono">v0.3.0</span>
+          <span id="app-version" class="mono">v0.3.1</span>
         </div>
       </div>
 
@@ -444,7 +444,14 @@
       <form id="node-form">
         <div class="field"><label for="node-name">Nome Nodo *</label><input type="text" id="node-name" required placeholder="Es. node-ovh-01" /></div>
         <div class="field"><label for="node-url">URL Agent (IP/Hostname Tailscale) *</label><input type="text" id="node-url" required placeholder="http://100.x.y.z:8091" /></div>
-        <div class="field"><label for="node-token">Token Agent (LANTERNA_AGENT_TOKEN) *</label><input type="password" id="node-token" required minlength="6" placeholder="••••••••" /></div>
+        <div class="field">
+          <label for="node-token">Token Agent (LANTERNA_AGENT_TOKEN) *</label>
+          <div class="inline-controls">
+            <input type="password" id="node-token" required minlength="6" placeholder="••••••••" />
+            <button type="button" id="gen-node-token-btn" class="btn btn-outline btn-sm" style="white-space:nowrap;">Genera</button>
+            <button type="button" id="copy-node-token-btn" class="btn btn-outline btn-sm" style="white-space:nowrap;">Copia</button>
+          </div>
+        </div>
         <div class="modal-actions">
           <button type="button" class="btn btn-outline" data-close="node-modal">Annulla</button>
           <button type="submit" class="btn btn-primary">Registra e Testa</button>
@@ -458,7 +465,11 @@
     <div class="modal modal-lg">
       <div class="modal-head"><h3>Deploy Media Agent (Komodo / Docker Compose)</h3><button type="button" class="close-modal" data-close="agent-compose-modal">&times;</button></div>
       <p class="muted" style="margin-bottom:0.75rem;">Copia questo stack sui tuoi altri nodi Docker. Usa un repository S3 o NFS condiviso per i job multi-nodo.</p>
-      <pre class="log-viewer mono">services:
+      <div class="inline-controls" style="margin-bottom:0.65rem;">
+        <button type="button" id="gen-compose-token-btn" class="btn btn-outline btn-sm">Genera nuovo token</button>
+        <button type="button" id="copy-compose-btn" class="btn btn-primary btn-sm">Copia Compose</button>
+      </div>
+      <pre id="agent-compose-pre" class="log-viewer mono">services:
   lanterna-agent:
     image: ghcr.io/stevaz014/lanterna-agent:latest
     container_name: lanterna-agent
@@ -476,6 +487,6 @@
     </div>
   </div>
 
-  <script src="/static/app.js" defer></script>
+  <script src="/static/app.js?v=0.3.1" defer></script>
 </body>
 </html>

@@ -304,13 +304,101 @@
       .join("")}</tbody></table></div>`;
   }
 
+  function generateAgentToken() {
+    const bytes = new Uint8Array(24);
+    window.crypto.getRandomValues(bytes);
+    return Array.from(bytes, (b) => b.toString(16).padStart(2, "0")).join("");
+  }
+
+  function updateAgentComposeSnippet(token) {
+    const pre = document.getElementById("agent-compose-pre");
+    if (!pre) return;
+    const safeToken = token || "cambia_questo_token_segreto";
+    pre.textContent = `services:
+  lanterna-agent:
+    image: ghcr.io/stevaz014/lanterna-agent:latest
+    container_name: lanterna-agent
+    restart: unless-stopped
+    ports:
+      - "8091:8091"
+    environment:
+      TZ: Europe/Rome
+      LANTERNA_AGENT_TOKEN: ${safeToken}
+    volumes:
+      - /var/run/docker.sock:/var/run/docker.sock
+      - /:/host/rootfs:ro
+    labels:
+      - "lanterna.skip=true"`;
+  }
+
+  async function copyText(text, okMessage) {
+    if (!text) return;
+    try {
+      if (navigator.clipboard && window.isSecureContext) {
+        await navigator.clipboard.writeText(text);
+      } else {
+        const ta = document.createElement("textarea");
+        ta.value = text;
+        ta.style.position = "fixed";
+        ta.style.opacity = "0";
+        document.body.appendChild(ta);
+        ta.select();
+        document.execCommand("copy");
+        ta.remove();
+      }
+      showToast(okMessage);
+    } catch {
+      showToast("Copia manuale richiesta (permessi browser).");
+    }
+  }
+
   document.getElementById("new-node-btn")?.addEventListener("click", () => {
     document.getElementById("node-form").reset();
+    const tokenInput = document.getElementById("node-token");
+    if (tokenInput) tokenInput.type = "password";
     document.getElementById("node-modal").hidden = false;
   });
 
+  document.getElementById("gen-node-token-btn")?.addEventListener("click", async () => {
+    const token = generateAgentToken();
+    const tokenInput = document.getElementById("node-token");
+    if (tokenInput) {
+      tokenInput.value = token;
+      tokenInput.type = "text";
+    }
+    updateAgentComposeSnippet(token);
+    await copyText(token, "Token generato e copiato! Usalo in LANTERNA_AGENT_TOKEN sull'agent.");
+  });
+
+  document.getElementById("copy-node-token-btn")?.addEventListener("click", async () => {
+    const token = document.getElementById("node-token")?.value.trim();
+    if (!token) {
+      showToast("Inserisci o genera prima un token.");
+      return;
+    }
+    await copyText(token, "Token copiato negli appunti.");
+  });
+
   document.getElementById("show-agent-compose-btn")?.addEventListener("click", () => {
+    const current = document.getElementById("node-token")?.value.trim();
+    if (current) updateAgentComposeSnippet(current);
     document.getElementById("agent-compose-modal").hidden = false;
+  });
+
+  document.getElementById("gen-compose-token-btn")?.addEventListener("click", async () => {
+    const token = generateAgentToken();
+    updateAgentComposeSnippet(token);
+    const tokenInput = document.getElementById("node-token");
+    if (tokenInput) {
+      tokenInput.value = token;
+      tokenInput.type = "text";
+    }
+    await copyText(token, "Nuovo token generato e inserito nel Compose!");
+  });
+
+  document.getElementById("copy-compose-btn")?.addEventListener("click", async () => {
+    const text = document.getElementById("agent-compose-pre")?.textContent || "";
+    await copyText(text, "Docker Compose copiato negli appunti.");
   });
 
   document.getElementById("node-form")?.addEventListener("submit", async (e) => {
