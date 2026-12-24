@@ -39,7 +39,13 @@
     }
     const data = await res.json().catch(() => ({}));
     if (!res.ok) {
-      throw new Error(data.detail || "Errore richiesta API");
+      const detail =
+        typeof data.detail === "string"
+          ? data.detail
+          : Array.isArray(data.detail)
+          ? data.detail.map((d) => d.msg || JSON.stringify(d)).join("; ")
+          : "";
+      throw new Error(detail || `Errore richiesta API (HTTP ${res.status})`);
     }
     return data;
   }

@@ -427,3 +427,36 @@ def test_discord_and_telegram_notifications(tmp_path: Path, monkeypatch) -> None
     assert "embeds" in sent_requests[0][1]
     assert sent_requests[1][0] == "https://api.telegram.org/bot123456:ABC-DEF-secret/sendMessage"
     assert sent_requests[1][1]["chat_id"] == "-100998877"
+
+
+def test_oci_s3_path_lookup_and_timeout_error(tmp_path: Path, monkeypatch) -> None:
+    import subprocess
+    import pytest
+    from app.restic_service import ResticError, ResticService
+
+    vault = SecretVault("test-oci-secret")
+    svc = ResticService("restic", vault)
+    captured_cmds: list[list[str]] = []
+
+    def fake_subproc_run(cmd, **kwargs):
+        captured_cmds.append(cmd)
+        return subprocess.CompletedProcess(args=cmd, returncode=0, stdout="[]", stderr="")
+
+    monkeypatch.setattr(subprocess, "run", fake_subproc_run)
+    oci_repo = {
+        "repo_type": "s3",
+        "uri": "s3:https://axe3vmr9m6du.compat.objectstorage.eu-frankfurt-1.oraclecloud.com/lanterna",
+        "s3_access_key": "AK",
+        "s3_secret_key_enc": vault.encrypt("SK"),
+        "s3_region": "eu-frankfurt-1",
+        "restic_password_enc": vault.encrypt("pass"),
+    }
+    svc.init_or_verify(oci_repo)
+    assert captured_cmds[0][:3] == ["restic", "-o", "s3.bucket-lookup=path"]
+
+    def fake_timeout(cmd, **kwargs):
+        raise subprocess.TimeoutExpired(cmd=cmd, timeout=60)
+
+    monkeypatch.setattr(subprocess, "run", fake_timeout)
+    with pytest.raises(ResticError, match="scaduto dopo 60s"):
+        svc.init_or_verify(oci_repo)

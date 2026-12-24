@@ -40,7 +40,11 @@ class ResticService:
         return env
 
     def _run(self, repo: dict[str, Any], args: list[str], timeout: int = 1800) -> subprocess.CompletedProcess[str]:
-        cmd = [self.restic_bin, *args]
+        extra_opts: list[str] = []
+        uri_lower = (repo.get("uri") or "").lower()
+        if repo.get("repo_type") == "s3" and ("oraclecloud.com" in uri_lower or "compat.objectstorage" in uri_lower):
+            extra_opts.extend(["-o", "s3.bucket-lookup=path"])
+        cmd = [self.restic_bin, *extra_opts, *args]
         try:
             return subprocess.run(
                 cmd,
@@ -51,6 +55,8 @@ class ResticService:
             )
         except FileNotFoundError as exc:
             raise ResticError(f"Binario '{self.restic_bin}' non trovato nel sistema.") from exc
+        except subprocess.TimeoutExpired as exc:
+            raise ResticError(f"Comando Restic scaduto dopo {timeout}s ({' '.join(args[:2])}).") from exc
 
     def init_or_verify(self, repo: dict[str, Any]) -> str:
         if repo["repo_type"] == "local":
@@ -59,6 +65,16 @@ class ResticService:
         probe = self._run(repo, ["snapshots", "--json", "--latest", "1"], timeout=60)
         if probe.returncode == 0:
             return "Repository Restic già inizializzato e raggiungibile."
+
+        probe_err = (probe.stderr or probe.stdout).strip()
+        probe_lower = probe_err.lower()
+        uninitialized = (
+            "is there a repository at" in probe_lower
+            or "does not exist" in probe_lower
+            or "unable to open config file" in probe_lower
+        )
+        if not uninitialized and probe_err:
+            raise ResticError(f"Repository non accessibile: {probe_err}")
 
         init_proc = self._run(repo, ["init"], timeout=60)
         if init_proc.returncode != 0:
