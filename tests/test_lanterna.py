@@ -314,3 +314,55 @@ def test_multi_node_registration_and_agent_auth(tmp_path: Path, monkeypatch) -> 
         assert agent_client.get("/discovery").status_code == 401
         assert agent_client.get("/discovery", headers={"Authorization": "Bearer wrong"}).status_code == 401
         assert agent_client.get("/discovery", headers={"Authorization": "Bearer agent-secret-token"}).status_code == 200
+
+
+def test_restic_stale_lock_auto_unlock_and_endpoint(tmp_path: Path, monkeypatch) -> None:
+    import subprocess
+    from app.restic_service import ResticService
+
+    settings = _make_settings(tmp_path, auth_mode="forward_auth")
+    svc = ResticService(SecretVault(settings.secret_key), restic_bin="restic")
+    calls: list[list[str]] = []
+
+    def fake_run(repo, args, timeout=300):
+        calls.append(args)
+        if args[0] == "forget" and len(calls) == 1:
+            return subprocess.CompletedProcess(
+                args=args,
+                returncode=1,
+                stdout="",
+                stderr="unable to create lock in backend: repository is already locked by PID 28353",
+            )
+        return subprocess.CompletedProcess(args=args, returncode=0, stdout="successfully removed locks", stderr="")
+
+    monkeypatch.setattr(svc, "_run", fake_run)
+    msg = svc.apply_retention(
+        {"id": 1, "uri": "/tmp/repo"},
+        job_tag="job-1",
+        keep_last=7,
+        keep_daily=7,
+        keep_weekly=4,
+        keep_monthly=6,
+        prune=True,
+    )
+    assert "retention" in msg.lower()
+    assert [c[0] for c in calls] == ["forget", "unlock", "forget"]
+
+    # Also verify /api/repositories/{id}/unlock endpoint
+    app = create_app(settings)
+    headers = {"X-authentik-username": "stefano"}
+    with TestClient(app) as client:
+        repo_res = client.post(
+            "/api/repositories",
+            headers=headers,
+            json={
+                "name": "Local Unlock Test",
+                "repo_type": "local",
+                "uri": str(tmp_path / "repo"),
+                "restic_password": "secret-pass",
+                "auto_init": False,
+            },
+        )
+        assert repo_res.status_code == 201
+        repo_id = repo_res.json()["id"]
+        assert client.post(f"/api/repositories/{repo_id + 999}/unlock", headers=headers).status_code == 404

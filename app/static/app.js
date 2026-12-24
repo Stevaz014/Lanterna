@@ -464,6 +464,7 @@
         <td><div class="row-actions">
           <button class="btn btn-sm btn-outline" data-repo-init="${r.id}">Init / Test</button>
           <button class="btn btn-sm btn-outline" data-repo-check="${r.id}">Check</button>
+          <button class="btn btn-sm btn-outline" data-repo-unlock="${r.id}">Unlock</button>
           <button class="btn btn-sm btn-outline" data-repo-snaps="${r.id}">Snapshot</button>
           <button class="btn btn-sm btn-danger" data-repo-del="${r.id}">Elimina</button>
         </div></td>
@@ -514,6 +515,7 @@
   document.getElementById("repos-list")?.addEventListener("click", async (e) => {
     const initId = e.target.dataset.repoInit;
     const checkId = e.target.dataset.repoCheck;
+    const unlockId = e.target.dataset.repoUnlock;
     const snapsId = e.target.dataset.repoSnaps;
     const delId = e.target.dataset.repoDel;
 
@@ -526,6 +528,10 @@
       } else if (checkId) {
         showToast("Verifica integrità Restic in corso...");
         const r = await api(`/api/repositories/${checkId}/check`, { method: "POST" });
+        showToast(r.message);
+      } else if (unlockId) {
+        showToast("Rimozione lock obsoleti in corso...");
+        const r = await api(`/api/repositories/${unlockId}/unlock`, { method: "POST" });
         showToast(r.message);
       } else if (snapsId) {
         switchView("snapshots");

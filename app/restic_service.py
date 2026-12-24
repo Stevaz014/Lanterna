@@ -106,6 +106,41 @@ class ResticService:
 
         return snapshot_id, "\n".join(summary_lines) or "Backup completato."
 
+    @staticmethod
+    def _is_lock_error(err: str) -> bool:
+        lower = err.lower()
+        return "unable to create lock in backend" in lower or "repository is already locked" in lower
+
+    def unlock(self, repo: dict[str, Any], remove_all: bool = False) -> str:
+        """Remove stale locks (or all locks when remove_all=True) from a Restic repository."""
+        args = ["unlock", "--remove-all"] if remove_all else ["unlock"]
+        proc = self._run(repo, args, timeout=120)
+        if proc.returncode != 0:
+            err = (proc.stderr or proc.stdout).strip()
+            raise ResticError(f"Unlock fallito: {err}")
+        return (proc.stdout or "Lock obsoleti rimossi dal repository.").strip()
+
+    def _run_with_stale_lock_retry(
+        self,
+        repo: dict[str, Any],
+        args: list[str],
+        *,
+        timeout: int,
+        error_prefix: str,
+    ) -> subprocess.CompletedProcess[str]:
+        proc = self._run(repo, args, timeout=timeout)
+        if proc.returncode == 0:
+            return proc
+        err = (proc.stderr or proc.stdout).strip()
+        if self._is_lock_error(err):
+            unlock_proc = self._run(repo, ["unlock"], timeout=120)
+            if unlock_proc.returncode == 0:
+                proc = self._run(repo, args, timeout=timeout)
+                if proc.returncode == 0:
+                    return proc
+                err = (proc.stderr or proc.stdout).strip()
+        raise ResticError(f"{error_prefix}: {err}")
+
     def apply_retention(
         self,
         repo: dict[str, Any],
@@ -129,10 +164,12 @@ class ResticService:
         if prune:
             args.append("--prune")
 
-        proc = self._run(repo, args, timeout=1800)
-        if proc.returncode != 0:
-            err = (proc.stderr or proc.stdout).strip()
-            raise ResticError(f"Retention/Prune fallito: {err}")
+        self._run_with_stale_lock_retry(
+            repo,
+            args,
+            timeout=1800,
+            error_prefix="Retention/Prune fallito",
+        )
         return "Policy di retention applicata correttamente."
 
     def list_snapshots(self, repo: dict[str, Any]) -> list[dict[str, Any]]:
@@ -150,10 +187,12 @@ class ResticService:
         return items
 
     def check_integrity(self, repo: dict[str, Any]) -> str:
-        proc = self._run(repo, ["check"], timeout=600)
-        if proc.returncode != 0:
-            err = (proc.stderr or proc.stdout).strip()
-            raise ResticError(f"Controllo integrità fallito: {err}")
+        proc = self._run_with_stale_lock_retry(
+            repo,
+            ["check"],
+            timeout=600,
+            error_prefix="Controllo integrità fallito",
+        )
         return (proc.stdout or "Controllo integrità superato senza errori.").strip()
 
     def restore_snapshot(self, repo: dict[str, Any], snapshot_id: str, target_dir: Path) -> str:

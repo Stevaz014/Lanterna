@@ -347,6 +347,17 @@ def create_app(custom_settings: Settings | None = None) -> FastAPI:
             db.update_repository_status(repo_id, "error")
             raise HTTPException(status_code=400, detail=str(exc)) from exc
 
+    @app.post("/api/repositories/{repo_id}/unlock")
+    def unlock_repository(repo_id: int, _user: str = Depends(require_user)) -> dict[str, Any]:
+        repo = db.get_repository(repo_id)
+        if not repo:
+            raise HTTPException(status_code=404, detail="Repository non trovato.")
+        try:
+            msg = restic_svc.unlock(repo)
+            return {"ok": True, "message": msg}
+        except ResticError as exc:
+            raise HTTPException(status_code=400, detail=str(exc)) from exc
+
     @app.get("/api/repositories/{repo_id}/snapshots")
     def repository_snapshots(repo_id: int, _user: str = Depends(require_user)) -> list[dict[str, Any]]:
         repo = db.get_repository(repo_id)
