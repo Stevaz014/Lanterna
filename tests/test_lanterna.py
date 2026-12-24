@@ -321,7 +321,7 @@ def test_restic_stale_lock_auto_unlock_and_endpoint(tmp_path: Path, monkeypatch)
     from app.restic_service import ResticService
 
     settings = _make_settings(tmp_path, auth_mode="forward_auth")
-    svc = ResticService(SecretVault(settings.secret_key), restic_bin="restic")
+    svc = ResticService("restic", SecretVault(settings.secret_key))
     calls: list[list[str]] = []
 
     def fake_run(repo, args, timeout=300):
@@ -369,7 +369,7 @@ def test_restic_stale_lock_auto_unlock_and_endpoint(tmp_path: Path, monkeypatch)
 
 
 def test_discord_and_telegram_notifications(tmp_path: Path, monkeypatch) -> None:
-    import httpx
+    import app.notifications as notif_mod
 
     sent_requests: list[tuple[str, dict]] = []
 
@@ -377,11 +377,21 @@ def test_discord_and_telegram_notifications(tmp_path: Path, monkeypatch) -> None
         status_code = 200
         text = "ok"
 
-    def fake_post(self, url, json=None, **kwargs):
-        sent_requests.append((str(url), json or {}))
-        return DummyResp()
+    class DummyHttpxClient:
+        def __init__(self, *args, **kwargs) -> None:
+            pass
 
-    monkeypatch.setattr(httpx.Client, "post", fake_post)
+        def __enter__(self):
+            return self
+
+        def __exit__(self, exc_type, exc, tb):
+            return False
+
+        def post(self, url, json=None, **kwargs):
+            sent_requests.append((str(url), json or {}))
+            return DummyResp()
+
+    monkeypatch.setattr(notif_mod.httpx, "Client", DummyHttpxClient)
 
     app = create_app(_make_settings(tmp_path, auth_mode="forward_auth"))
     headers = {"X-authentik-username": "stefano"}
