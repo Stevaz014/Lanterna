@@ -38,9 +38,21 @@ class RepositoryCreatePayload(BaseModel):
     auto_init: bool = True
 
 
+class RepositoryUpdatePayload(BaseModel):
+    name: str = Field(..., min_length=2, max_length=80)
+    repo_type: str = Field(..., pattern="^(local|s3)$")
+    uri: str = Field(..., min_length=2)
+    s3_region: str = ""
+    s3_access_key: str = ""
+    s3_secret_key: str = ""
+    restic_password: str = ""
+    auto_init: bool = False
+
+
 class JobPayload(BaseModel):
     name: str = Field(..., min_length=2, max_length=80)
     repository_id: int
+    secondary_repository_id: int | None = None
     node_id: int | None = None
     selection_mode: str = Field(..., pattern="^(containers|stacks|all)$")
     targets: list[str] = Field(default_factory=list)
@@ -414,6 +426,67 @@ def create_app(custom_settings: Settings | None = None) -> FastAPI:
             headers={"Content-Disposition": f'attachment; filename="{filename}"'},
         )
 
+    @app.put("/api/repositories/{repo_id}")
+    def update_repository(
+        repo_id: int,
+        payload: RepositoryUpdatePayload,
+        _user: str = Depends(require_user),
+    ) -> dict[str, Any]:
+        existing = db.get_repository(repo_id)
+        if not existing:
+            raise HTTPException(status_code=404, detail="Repository non trovato.")
+
+        uri = payload.uri.strip()
+        if payload.repo_type == "s3" and not uri.startswith("s3:"):
+            uri = f"s3:{uri}"
+        if payload.repo_type == "s3":
+            if not payload.s3_access_key.strip():
+                raise HTTPException(status_code=400, detail="Access Key obbligatoria per i repository S3.")
+            if not payload.s3_secret_key.strip() and not existing.get("s3_secret_key_enc"):
+                raise HTTPException(status_code=400, detail="Secret Key obbligatoria per i repository S3.")
+
+        if payload.restic_password and len(payload.restic_password) < 6:
+            raise HTTPException(status_code=400, detail="La password Restic deve avere almeno 6 caratteri.")
+
+        s3_secret_enc = (
+            vault.encrypt(payload.s3_secret_key.strip())
+            if payload.s3_secret_key.strip()
+            else existing.get("s3_secret_key_enc", "")
+        )
+        restic_pass_enc = (
+            vault.encrypt(payload.restic_password)
+            if payload.restic_password
+            else existing.get("restic_password_enc", "")
+        )
+
+        try:
+            updated = db.update_repository(
+                repo_id,
+                name=payload.name.strip(),
+                repo_type=payload.repo_type,
+                uri=uri,
+                s3_region=payload.s3_region.strip(),
+                s3_access_key=payload.s3_access_key.strip(),
+                s3_secret_key_enc=s3_secret_enc,
+                restic_password_enc=restic_pass_enc,
+            )
+        except Exception as exc:
+            raise HTTPException(status_code=400, detail=f"Impossibile aggiornare il repository: {exc}") from exc
+
+        msg = "Repository aggiornato."
+        if payload.auto_init and updated:
+            try:
+                msg = restic_svc.init_or_verify(updated)
+                db.update_repository_status(repo_id, "ready")
+            except ResticError as exc:
+                db.update_repository_status(repo_id, "error")
+                msg = str(exc)
+
+        refreshed = db.get_repository(repo_id) or updated or existing
+        result = _sanitize_repo(refreshed)
+        result["message"] = msg
+        return result
+
     @app.delete("/api/repositories/{repo_id}")
     def delete_repository(repo_id: int, _user: str = Depends(require_user)) -> dict[str, Any]:
         repo = db.get_repository(repo_id)
@@ -444,6 +517,11 @@ def create_app(custom_settings: Settings | None = None) -> FastAPI:
 
         if not db.get_repository(payload.repository_id):
             raise HTTPException(status_code=404, detail="Repository selezionato non esistente.")
+        if payload.secondary_repository_id is not None:
+            if payload.secondary_repository_id == payload.repository_id:
+                raise HTTPException(status_code=400, detail="Il repository secondario deve essere diverso dal primario.")
+            if not db.get_repository(payload.secondary_repository_id):
+                raise HTTPException(status_code=404, detail="Repository secondario non esistente.")
         if payload.node_id is not None and not db.get_node(payload.node_id):
             raise HTTPException(status_code=404, detail="Nodo remoto selezionato non esistente.")
 
@@ -459,6 +537,13 @@ def create_app(custom_settings: Settings | None = None) -> FastAPI:
     def update_job(job_id: int, payload: JobPayload, _user: str = Depends(require_user)) -> dict[str, Any]:
         if not db.get_job(job_id):
             raise HTTPException(status_code=404, detail="Job non trovato.")
+        if not db.get_repository(payload.repository_id):
+            raise HTTPException(status_code=404, detail="Repository selezionato non esistente.")
+        if payload.secondary_repository_id is not None:
+            if payload.secondary_repository_id == payload.repository_id:
+                raise HTTPException(status_code=400, detail="Il repository secondario deve essere diverso dal primario.")
+            if not db.get_repository(payload.secondary_repository_id):
+                raise HTTPException(status_code=404, detail="Repository secondario non esistente.")
         if payload.node_id is not None and not db.get_node(payload.node_id):
             raise HTTPException(status_code=404, detail="Nodo remoto selezionato non esistente.")
         if payload.selection_mode != "all" and not payload.targets:
@@ -495,11 +580,14 @@ def create_app(custom_settings: Settings | None = None) -> FastAPI:
     def delete_job(job_id: int, _user: str = Depends(require_user)) -> dict[str, Any]:
         if not db.get_job(job_id):
             raise HTTPException(status_code=404, detail="Job non trovato.")
-        if payload.node_id is not None and not db.get_node(payload.node_id):
-            raise HTTPException(status_code=404, detail="Nodo remoto selezionato non esistente.")
         db.delete_job(job_id)
         orchestrator.reload_schedules()
         return {"ok": True}
+
+    # ---- Reports ----
+    @app.get("/api/reports/summary")
+    def report_summary(days: int = 30, _user: str = Depends(require_user)) -> dict[str, Any]:
+        return db.get_report_summary(days=days)
 
     # ---- Execution Runs & Logs ----
     @app.get("/api/runs")

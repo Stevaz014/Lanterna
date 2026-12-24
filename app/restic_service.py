@@ -211,6 +211,47 @@ class ResticService:
         )
         return (proc.stdout or "Controllo integrità superato senza errori.").strip()
 
+    @staticmethod
+    def can_direct_copy(src_repo: dict[str, Any], dst_repo: dict[str, Any]) -> bool:
+        if src_repo.get("repo_type") == "s3" and dst_repo.get("repo_type") == "s3":
+            return (
+                src_repo.get("s3_access_key", "") == dst_repo.get("s3_access_key", "")
+                and src_repo.get("s3_region", "") == dst_repo.get("s3_region", "")
+            )
+        return True
+
+    def copy_snapshot(self, src_repo: dict[str, Any], dst_repo: dict[str, Any], snapshot_id: str) -> str:
+        """Copy an encrypted snapshot from src_repo to dst_repo via `restic copy`."""
+        env = self._build_env(dst_repo)
+        env["RESTIC_FROM_REPOSITORY"] = src_repo["uri"]
+        env["RESTIC_FROM_PASSWORD"] = self.vault.decrypt(src_repo["restic_password_enc"])
+        if src_repo.get("repo_type") == "s3" and dst_repo.get("repo_type") != "s3":
+            env["AWS_ACCESS_KEY_ID"] = src_repo.get("s3_access_key", "")
+            env["AWS_SECRET_ACCESS_KEY"] = self.vault.decrypt(src_repo.get("s3_secret_key_enc", ""))
+            if src_repo.get("s3_region"):
+                env["AWS_DEFAULT_REGION"] = src_repo["s3_region"]
+
+        extra_opts: list[str] = []
+        combined_uris = f"{src_repo.get('uri', '')} {dst_repo.get('uri', '')}".lower()
+        if "oraclecloud.com" in combined_uris or "compat.objectstorage" in combined_uris:
+            extra_opts.extend(["-o", "s3.bucket-lookup=path"])
+
+        cmd = [self.restic_bin, *extra_opts, "copy", snapshot_id]
+        try:
+            proc = subprocess.run(cmd, env=env, capture_output=True, text=True, timeout=3600)
+        except subprocess.TimeoutExpired as exc:
+            raise ResticError("Copia secondaria (restic copy) scaduta dopo 3600s.") from exc
+        if proc.returncode != 0:
+            err = (proc.stderr or proc.stdout).strip()
+            if self._is_lock_error(err):
+                self.unlock(dst_repo)
+                proc = subprocess.run(cmd, env=env, capture_output=True, text=True, timeout=3600)
+                if proc.returncode == 0:
+                    return f"Snapshot {snapshot_id[:8]} copiato su repository secondario '{dst_repo['name']}'."
+                err = (proc.stderr or proc.stdout).strip()
+            raise ResticError(f"Copia secondaria fallita: {err}")
+        return f"Snapshot {snapshot_id[:8]} copiato su repository secondario '{dst_repo['name']}'."
+
     def restore_snapshot(self, repo: dict[str, Any], snapshot_id: str, target_dir: Path) -> str:
         target_dir.mkdir(parents=True, exist_ok=True)
         proc = self._run(repo, ["restore", snapshot_id, "--target", str(target_dir)], timeout=1800)

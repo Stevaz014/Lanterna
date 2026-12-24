@@ -460,3 +460,96 @@ def test_oci_s3_path_lookup_and_timeout_error(tmp_path: Path, monkeypatch) -> No
     monkeypatch.setattr(subprocess, "run", fake_timeout)
     with pytest.raises(ResticError, match="scaduto dopo 60s"):
         svc.init_or_verify(oci_repo)
+
+
+def test_repo_edit_secondary_copy_and_reports(tmp_path: Path) -> None:
+    app = create_app(_make_settings(tmp_path, auth_mode="forward_auth"))
+    headers = {"X-authentik-username": "stefano"}
+    with TestClient(app) as client:
+        r1 = client.post(
+            "/api/repositories",
+            headers=headers,
+            json={
+                "name": "Primary RustFS",
+                "repo_type": "s3",
+                "uri": "http://10.14.53.11:9000/lanterna",
+                "s3_access_key": "AK1",
+                "s3_secret_key": "SK1",
+                "restic_password": "password1",
+                "auto_init": False,
+            },
+        )
+        assert r1.status_code == 201
+        repo1 = r1.json()
+
+        # Edit repository preserving secret key & restic password when omitted
+        upd = client.put(
+            f"/api/repositories/{repo1['id']}",
+            headers=headers,
+            json={
+                "name": "Primary RustFS Edited",
+                "repo_type": "s3",
+                "uri": "http://10.14.53.11:9000/lanterna",
+                "s3_region": "eu-west-1",
+                "s3_access_key": "AK1",
+                "s3_secret_key": "",
+                "restic_password": "",
+                "auto_init": False,
+            },
+        )
+        assert upd.status_code == 200
+        assert upd.json()["name"] == "Primary RustFS Edited"
+        assert upd.json()["s3_region"] == "eu-west-1"
+        assert "s3_secret_key_enc" not in upd.json()
+
+        r2 = client.post(
+            "/api/repositories",
+            headers=headers,
+            json={
+                "name": "Secondary OCI",
+                "repo_type": "local",
+                "uri": str(tmp_path / "oci_mock"),
+                "restic_password": "password2",
+                "auto_init": False,
+            },
+        )
+        assert r2.status_code == 201
+        repo2 = r2.json()
+
+        # Same primary and secondary rejected
+        bad_job = client.post(
+            "/api/jobs",
+            headers=headers,
+            json={
+                "name": "Invalid 3-2-1",
+                "repository_id": repo1["id"],
+                "secondary_repository_id": repo1["id"],
+                "selection_mode": "all",
+                "cron_expr": "0 2 * * *",
+            },
+        )
+        assert bad_job.status_code == 400
+
+        # Valid 3-2-1 job created
+        ok_job = client.post(
+            "/api/jobs",
+            headers=headers,
+            json={
+                "name": "Infra 3-2-1",
+                "repository_id": repo1["id"],
+                "secondary_repository_id": repo2["id"],
+                "selection_mode": "all",
+                "cron_expr": "0 2 * * *",
+            },
+        )
+        assert ok_job.status_code == 201
+        assert ok_job.json()["secondary_repository_name"] == "Secondary OCI"
+
+        # Reports summary endpoint
+        rep = client.get("/api/reports/summary?days=30", headers=headers)
+        assert rep.status_code == 200
+        rep_body = rep.json()
+        assert rep_body["period_days"] == 30
+        assert len(rep_body["jobs_compliance"]) == 1
+        assert rep_body["jobs_compliance"][0]["secondary_repository_name"] == "Secondary OCI"
+        assert len(rep_body["repositories_summary"]) == 2

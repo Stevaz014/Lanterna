@@ -67,6 +67,7 @@ class Database:
                     id INTEGER PRIMARY KEY AUTOINCREMENT,
                     name TEXT NOT NULL UNIQUE,
                     repository_id INTEGER NOT NULL REFERENCES repositories(id) ON DELETE RESTRICT,
+                    secondary_repository_id INTEGER REFERENCES repositories(id) ON DELETE SET NULL,
                     node_id INTEGER REFERENCES nodes(id) ON DELETE SET NULL,
                     selection_mode TEXT NOT NULL CHECK(selection_mode IN ('containers', 'stacks', 'all')),
                     targets_json TEXT NOT NULL DEFAULT '[]',
@@ -144,6 +145,10 @@ class Database:
             cols = {r[1] for r in conn.execute("PRAGMA table_info(jobs)").fetchall()}
             if "node_id" not in cols:
                 conn.execute("ALTER TABLE jobs ADD COLUMN node_id INTEGER REFERENCES nodes(id) ON DELETE SET NULL")
+            if "secondary_repository_id" not in cols:
+                conn.execute(
+                    "ALTER TABLE jobs ADD COLUMN secondary_repository_id INTEGER REFERENCES repositories(id) ON DELETE SET NULL"
+                )
 
             notif_cols = {r[1] for r in conn.execute("PRAGMA table_info(notification_settings)").fetchall()}
             for col_name, col_def in (
@@ -201,6 +206,39 @@ class Database:
             repo_id = int(cur.lastrowid)
         return self.get_repository(repo_id)  # type: ignore[return-value]
 
+    def update_repository(
+        self,
+        repo_id: int,
+        *,
+        name: str,
+        repo_type: str,
+        uri: str,
+        s3_region: str,
+        s3_access_key: str,
+        s3_secret_key_enc: str,
+        restic_password_enc: str,
+    ) -> dict[str, Any] | None:
+        with self.connect() as conn:
+            conn.execute(
+                """
+                UPDATE repositories SET
+                    name = ?, repo_type = ?, uri = ?, s3_region = ?,
+                    s3_access_key = ?, s3_secret_key_enc = ?, restic_password_enc = ?
+                WHERE id = ?
+                """,
+                (
+                    name,
+                    repo_type,
+                    uri,
+                    s3_region,
+                    s3_access_key,
+                    s3_secret_key_enc,
+                    restic_password_enc,
+                    repo_id,
+                ),
+            )
+        return self.get_repository(repo_id)
+
     def update_repository_status(self, repo_id: int, status: str) -> None:
         with self.connect() as conn:
             conn.execute(
@@ -218,9 +256,11 @@ class Database:
             rows = conn.execute(
                 """
                 SELECT j.*, r.name AS repository_name, r.repo_type AS repository_type,
+                       r2.name AS secondary_repository_name, r2.repo_type AS secondary_repository_type,
                        n.name AS node_name
                 FROM jobs j
                 LEFT JOIN repositories r ON r.id = j.repository_id
+                LEFT JOIN repositories r2 ON r2.id = j.secondary_repository_id
                 LEFT JOIN nodes n ON n.id = j.node_id
                 ORDER BY j.name ASC
                 """
@@ -239,9 +279,11 @@ class Database:
             row = conn.execute(
                 """
                 SELECT j.*, r.name AS repository_name, r.repo_type AS repository_type,
+                       r2.name AS secondary_repository_name, r2.repo_type AS secondary_repository_type,
                        n.name AS node_name
                 FROM jobs j
                 LEFT JOIN repositories r ON r.id = j.repository_id
+                LEFT JOIN repositories r2 ON r2.id = j.secondary_repository_id
                 LEFT JOIN nodes n ON n.id = j.node_id
                 WHERE j.id = ?
                 """,
@@ -261,14 +303,15 @@ class Database:
             cur = conn.execute(
                 """
                 INSERT INTO jobs (
-                    name, repository_id, node_id, selection_mode, targets_json, consistency_mode,
-                    pre_hook_cmd, post_hook_cmd, cron_expr, enabled,
+                    name, repository_id, secondary_repository_id, node_id, selection_mode, targets_json,
+                    consistency_mode, pre_hook_cmd, post_hook_cmd, cron_expr, enabled,
                     keep_last, keep_daily, keep_weekly, keep_monthly, prune_after, created_at
-                ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
                 """,
                 (
                     data["name"],
                     int(data["repository_id"]),
+                    int(data["secondary_repository_id"]) if data.get("secondary_repository_id") else None,
                     int(data["node_id"]) if data.get("node_id") else None,
                     data["selection_mode"],
                     json.dumps(data.get("targets", [])),
@@ -293,7 +336,7 @@ class Database:
             conn.execute(
                 """
                 UPDATE jobs SET
-                    name = ?, repository_id = ?, node_id = ?, selection_mode = ?, targets_json = ?,
+                    name = ?, repository_id = ?, secondary_repository_id = ?, node_id = ?, selection_mode = ?, targets_json = ?,
                     consistency_mode = ?, pre_hook_cmd = ?, post_hook_cmd = ?, cron_expr = ?,
                     enabled = ?, keep_last = ?, keep_daily = ?, keep_weekly = ?, keep_monthly = ?, prune_after = ?
                 WHERE id = ?
@@ -301,6 +344,7 @@ class Database:
                 (
                     data["name"],
                     int(data["repository_id"]),
+                    int(data["secondary_repository_id"]) if data.get("secondary_repository_id") else None,
                     int(data["node_id"]) if data.get("node_id") else None,
                     data["selection_mode"],
                     json.dumps(data.get("targets", [])),
@@ -384,6 +428,90 @@ class Database:
         with self.connect() as conn:
             row = conn.execute("SELECT * FROM job_runs WHERE id = ?", (run_id,)).fetchone()
             return dict(row) if row else None
+
+    def get_report_summary(self, days: int = 30) -> dict[str, Any]:
+        from datetime import datetime, timedelta, timezone
+
+        days = max(1, min(int(days), 365))
+        cutoff = (datetime.now(timezone.utc) - timedelta(days=days)).isoformat()
+        with self.connect() as conn:
+            runs = [
+                dict(r)
+                for r in conn.execute(
+                    """
+                    SELECT jr.*, r.name AS repository_name
+                    FROM job_runs jr
+                    LEFT JOIN repositories r ON r.id = jr.repository_id
+                    WHERE jr.started_at >= ?
+                    ORDER BY jr.id DESC
+                    """,
+                    (cutoff,),
+                ).fetchall()
+            ]
+        jobs = self.list_jobs()
+        repos = self.list_repositories()
+
+        total_runs = len(runs)
+        success_runs = sum(1 for r in runs if r["status"] == "success")
+        failed_runs = sum(1 for r in runs if r["status"] == "failed")
+        finished_durations = [float(r["duration_sec"]) for r in runs if r.get("duration_sec") is not None]
+        avg_duration = round(sum(finished_durations) / len(finished_durations), 2) if finished_durations else 0.0
+        success_rate = round((success_runs / total_runs) * 100.0, 1) if total_runs > 0 else 0.0
+
+        runs_by_job: dict[int, list[dict[str, Any]]] = {}
+        for r in runs:
+            jid = r.get("job_id")
+            if jid is not None:
+                runs_by_job.setdefault(int(jid), []).append(r)
+
+        jobs_compliance = []
+        for j in jobs:
+            j_runs = runs_by_job.get(int(j["id"]), [])
+            j_ok = sum(1 for r in j_runs if r["status"] == "success")
+            j_fail = sum(1 for r in j_runs if r["status"] == "failed")
+            latest = j_runs[0] if j_runs else None
+            jobs_compliance.append(
+                {
+                    "job_id": j["id"],
+                    "job_name": j["name"],
+                    "node_name": j.get("node_name") or "Locale",
+                    "repository_name": j.get("repository_name") or "—",
+                    "secondary_repository_name": j.get("secondary_repository_name") or "—",
+                    "enabled": j["enabled"],
+                    "total_runs": len(j_runs),
+                    "success_runs": j_ok,
+                    "failed_runs": j_fail,
+                    "last_status": j.get("last_status") or "mai eseguito",
+                    "last_run_at": j.get("last_run_at"),
+                    "last_snapshot_id": latest.get("snapshot_id") if latest else None,
+                    "last_duration_sec": latest.get("duration_sec") if latest else None,
+                }
+            )
+
+        repos_summary = [
+            {
+                "id": rp["id"],
+                "name": rp["name"],
+                "repo_type": rp["repo_type"],
+                "uri": rp["uri"],
+                "status": rp["status"],
+                "jobs_count": rp.get("jobs_count", 0),
+                "last_checked_at": rp.get("last_checked_at"),
+            }
+            for rp in repos
+        ]
+
+        return {
+            "period_days": days,
+            "generated_at": utcnow_iso(),
+            "total_runs": total_runs,
+            "success_runs": success_runs,
+            "failed_runs": failed_runs,
+            "success_rate": success_rate,
+            "avg_duration_sec": avg_duration,
+            "jobs_compliance": jobs_compliance,
+            "repositories_summary": repos_summary,
+        }
 
     # ---- Notification Settings ----
     def get_notification_settings(self) -> dict[str, Any]:

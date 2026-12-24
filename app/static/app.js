@@ -5,6 +5,8 @@
     nodes: [],
     discovery: { containers: [], stacks: [] },
     editingJobId: null,
+    editingRepoId: null,
+    lastReport: null,
   };
 
   // Theme setup
@@ -139,6 +141,7 @@
     if (viewName === "containers") loadDiscovery();
     if (viewName === "nodes") loadNodes();
     if (viewName === "runs") loadRuns();
+    if (viewName === "reports") loadReports();
     if (viewName === "snapshots") populateSnapshotRepoSelect();
     if (viewName === "notifications") loadNotifications();
   }
@@ -471,6 +474,7 @@
           <button class="btn btn-sm btn-outline" data-repo-init="${r.id}">Init / Test</button>
           <button class="btn btn-sm btn-outline" data-repo-check="${r.id}">Check</button>
           <button class="btn btn-sm btn-outline" data-repo-unlock="${r.id}">Unlock</button>
+          <button class="btn btn-sm btn-outline" data-repo-edit="${r.id}">Modifica</button>
           <button class="btn btn-sm btn-outline" data-repo-snaps="${r.id}">Snapshot</button>
           <button class="btn btn-sm btn-danger" data-repo-del="${r.id}">Elimina</button>
         </div></td>
@@ -479,39 +483,81 @@
       .join("")}</tbody></table></div>`;
   }
 
-  document.getElementById("new-repo-btn")?.addEventListener("click", () => {
-    document.getElementById("repo-form").reset();
-    document.getElementById("s3-fields").hidden = true;
-    document.getElementById("repo-modal").hidden = false;
-  });
-
-  document.getElementById("repo-type")?.addEventListener("change", (e) => {
-    const isS3 = e.target.value === "s3";
+  function syncRepoTypeUI(repoType) {
+    const isS3 = repoType === "s3";
     document.getElementById("s3-fields").hidden = !isS3;
     document.getElementById("repo-uri-label").textContent = isS3 ? "Endpoint / Bucket URI S3 *" : "Percorso nel container *";
     document.getElementById("repo-uri").placeholder = isS3
       ? "s3:https://s3.eu-west-1.amazonaws.com/bucket/lanterna"
       : "/backups/homelab";
+  }
+
+  function openRepoModal(repo = null) {
+    state.editingRepoId = repo ? repo.id : null;
+    document.getElementById("repo-form").reset();
+    document.getElementById("repo-modal-title").textContent = repo
+      ? `Modifica Repository: ${repo.name}`
+      : "Nuovo Storage Repository";
+
+    const passEl = document.getElementById("repo-pass");
+    const passHint = document.getElementById("repo-pass-hint");
+    const passReq = document.getElementById("repo-pass-req");
+    const secHint = document.getElementById("repo-s3-secret-hint");
+    const secReq = document.getElementById("repo-s3-secret-req");
+
+    if (repo) {
+      document.getElementById("repo-name").value = repo.name || "";
+      document.getElementById("repo-type").value = repo.repo_type || "local";
+      document.getElementById("repo-uri").value = repo.uri || "";
+      document.getElementById("repo-s3-access").value = repo.s3_access_key || "";
+      document.getElementById("repo-s3-region").value = repo.s3_region || "";
+      document.getElementById("repo-auto-init").checked = false;
+      passEl.required = false;
+      passEl.placeholder = "Lascia vuoto per mantenere la password salvata";
+      passReq.textContent = "(opz.)";
+      passHint.textContent = "Lascia vuoto per mantenere la password Restic cifrata.";
+      secReq.textContent = "(opz.)";
+      secHint.textContent = "Lascia vuoto per mantenere la Secret Key salvata.";
+    } else {
+      document.getElementById("repo-auto-init").checked = true;
+      passEl.required = true;
+      passEl.placeholder = "";
+      passReq.textContent = "*";
+      passHint.textContent = "";
+      secReq.textContent = "*";
+      secHint.textContent = "";
+    }
+
+    syncRepoTypeUI(document.getElementById("repo-type").value);
+    document.getElementById("repo-modal").hidden = false;
+  }
+
+  document.getElementById("new-repo-btn")?.addEventListener("click", () => {
+    openRepoModal(null);
+  });
+
+  document.getElementById("repo-type")?.addEventListener("change", (e) => {
+    syncRepoTypeUI(e.target.value);
   });
 
   document.getElementById("repo-form")?.addEventListener("submit", async (e) => {
     e.preventDefault();
+    const payload = {
+      name: document.getElementById("repo-name").value,
+      repo_type: document.getElementById("repo-type").value,
+      uri: document.getElementById("repo-uri").value,
+      s3_access_key: document.getElementById("repo-s3-access").value,
+      s3_secret_key: document.getElementById("repo-s3-secret").value,
+      s3_region: document.getElementById("repo-s3-region").value,
+      restic_password: document.getElementById("repo-pass").value,
+      auto_init: document.getElementById("repo-auto-init").checked,
+    };
     try {
-      const created = await api("/api/repositories", {
-        method: "POST",
-        body: JSON.stringify({
-          name: document.getElementById("repo-name").value,
-          repo_type: document.getElementById("repo-type").value,
-          uri: document.getElementById("repo-uri").value,
-          s3_access_key: document.getElementById("repo-s3-access").value,
-          s3_secret_key: document.getElementById("repo-s3-secret").value,
-          s3_region: document.getElementById("repo-s3-region").value,
-          restic_password: document.getElementById("repo-pass").value,
-          auto_init: document.getElementById("repo-auto-init").checked,
-        }),
-      });
+      const saved = state.editingRepoId
+        ? await api(`/api/repositories/${state.editingRepoId}`, { method: "PUT", body: JSON.stringify(payload) })
+        : await api("/api/repositories", { method: "POST", body: JSON.stringify(payload) });
       document.getElementById("repo-modal").hidden = true;
-      showToast(created.message || "Repository creato.");
+      showToast(saved.message || (state.editingRepoId ? "Repository aggiornato." : "Repository creato."));
       await loadRepositories();
     } catch (err) {
       alert(err.message);
@@ -522,6 +568,7 @@
     const initId = e.target.dataset.repoInit;
     const checkId = e.target.dataset.repoCheck;
     const unlockId = e.target.dataset.repoUnlock;
+    const editId = e.target.dataset.repoEdit;
     const snapsId = e.target.dataset.repoSnaps;
     const delId = e.target.dataset.repoDel;
 
@@ -539,6 +586,9 @@
         showToast("Rimozione lock obsoleti in corso...");
         const r = await api(`/api/repositories/${unlockId}/unlock`, { method: "POST" });
         showToast(r.message);
+      } else if (editId) {
+        const repo = state.repos.find((x) => String(x.id) === String(editId));
+        if (repo) openRepoModal(repo);
       } else if (snapsId) {
         switchView("snapshots");
         document.getElementById("snap-repo-select").value = snapsId;
@@ -571,7 +621,7 @@
         return `<tr>
           <td><strong>${esc(j.name)}</strong></td>
           <td class="mono">${esc(j.node_name || "Locale")}</td>
-          <td>${esc(j.repository_name || "—")}</td>
+          <td>${esc(j.repository_name || "—")}${j.secondary_repository_name ? `<br/><span class="muted mono">+ ${esc(j.secondary_repository_name)}</span>` : ""}</td>
           <td class="mono" style="max-width:220px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;" title="${esc(
             targetLabel
           )}">${esc(targetLabel)}</td>
@@ -632,14 +682,20 @@
     document.getElementById("job-repo").innerHTML = state.repos
       .map((r) => `<option value="${r.id}">${esc(r.name)} (${r.repo_type.toUpperCase()})</option>`)
       .join("");
+    document.getElementById("job-secondary-repo").innerHTML = `<option value="">Nessuna copia secondaria</option>${state.repos
+      .map((r) => `<option value="${r.id}">${esc(r.name)} (${r.repo_type.toUpperCase()})</option>`)
+      .join("")}`;
     populateNodeSelects();
 
     document.getElementById("job-name").value = job ? job.name : "";
     document.getElementById("job-repo").value = job ? String(job.repository_id) : String(state.repos[0].id);
+    document.getElementById("job-secondary-repo").value =
+      job && job.secondary_repository_id ? String(job.secondary_repository_id) : "";
     document.getElementById("job-node").value = job && job.node_id ? String(job.node_id) : "";
     document.getElementById("job-sel-mode").value = job ? job.selection_mode : "stacks";
     document.getElementById("job-consistency").value = job ? job.consistency_mode : "hot";
     document.getElementById("job-cron").value = job ? job.cron_expr : "0 2 * * *";
+    document.getElementById("job-retention-preset").value = "custom";
     document.getElementById("job-keep-last").value = job ? job.keep_last : 7;
     document.getElementById("job-keep-daily").value = job ? job.keep_daily : 7;
     document.getElementById("job-keep-weekly").value = job ? job.keep_weekly : 4;
@@ -671,6 +727,20 @@
     }
   });
 
+  document.getElementById("job-retention-preset")?.addEventListener("change", (e) => {
+    const presets = {
+      minimal: [3, 0, 0, 0],
+      standard: [7, 7, 4, 6],
+      long: [14, 14, 8, 12],
+    };
+    const vals = presets[e.target.value];
+    if (!vals) return;
+    document.getElementById("job-keep-last").value = vals[0];
+    document.getElementById("job-keep-daily").value = vals[1];
+    document.getElementById("job-keep-weekly").value = vals[2];
+    document.getElementById("job-keep-monthly").value = vals[3];
+  });
+
   document.getElementById("job-form")?.addEventListener("submit", async (e) => {
     e.preventDefault();
     const mode = document.getElementById("job-sel-mode").value;
@@ -680,9 +750,11 @@
         : Array.from(document.querySelectorAll('input[name="job-target-item"]:checked')).map((el) => el.value);
 
     const rawNodeId = document.getElementById("job-node").value;
+    const rawSecRepoId = document.getElementById("job-secondary-repo").value;
     const payload = {
       name: document.getElementById("job-name").value,
       repository_id: Number(document.getElementById("job-repo").value),
+      secondary_repository_id: rawSecRepoId ? Number(rawSecRepoId) : null,
       node_id: rawNodeId ? Number(rawNodeId) : null,
       selection_mode: mode,
       targets,
@@ -839,6 +911,101 @@
   }
 
   document.getElementById("refresh-runs-btn")?.addEventListener("click", loadRuns);
+
+  // ---- Reports & Compliance ----
+  async function loadReports() {
+    const days = Number(document.getElementById("report-days-select")?.value || 30);
+    const rep = await api(`/api/reports/summary?days=${days}`);
+    state.lastReport = rep;
+
+    document.getElementById("report-total").textContent = String(rep.total_runs);
+    document.getElementById("report-period-lbl").textContent = `Ultimi ${rep.period_days} giorni`;
+    document.getElementById("report-rate").textContent = `${rep.success_rate}%`;
+    document.getElementById("report-ok-lbl").textContent = `${rep.success_runs} completati`;
+    document.getElementById("report-fail").textContent = String(rep.failed_runs);
+    document.getElementById("report-avg-dur").textContent = `${rep.avg_duration_sec}s`;
+
+    const compBox = document.getElementById("reports-compliance-table");
+    if (rep.jobs_compliance.length === 0) {
+      compBox.innerHTML = '<div class="empty-state">Nessun job configurato.</div>';
+    } else {
+      compBox.innerHTML = `<div class="table-wrap"><table><thead><tr><th>Job</th><th>Nodo</th><th>Primario</th><th>Secondario (3-2-1)</th><th>Run (OK / Err)</th><th>Ultimo Esito</th><th>Ultimo Snapshot</th><th>Ultima Esecuzione</th></tr></thead><tbody>${rep.jobs_compliance
+        .map((j) => {
+          const pill = j.last_status === "success" ? "ok" : j.last_status === "failed" ? "err" : "";
+          return `<tr>
+            <td><strong>${esc(j.job_name)}</strong> ${j.enabled ? "" : '<span class="muted">(pausa)</span>'}</td>
+            <td class="mono">${esc(j.node_name)}</td>
+            <td>${esc(j.repository_name)}</td>
+            <td>${esc(j.secondary_repository_name)}</td>
+            <td class="mono">${j.total_runs} (${j.success_runs} OK / ${j.failed_runs} Err)</td>
+            <td><span class="status-pill ${pill}">${esc(j.last_status)}</span></td>
+            <td class="mono">${esc((j.last_snapshot_id || "—").slice(0, 8))}</td>
+            <td>${fmtDate(j.last_run_at)}</td>
+          </tr>`;
+        })
+        .join("")}</tbody></table></div>`;
+    }
+
+    const repoBox = document.getElementById("reports-repos-table");
+    if (rep.repositories_summary.length === 0) {
+      repoBox.innerHTML = '<div class="empty-state">Nessun repository configurato.</div>';
+    } else {
+      repoBox.innerHTML = `<div class="table-wrap"><table><thead><tr><th>Repository</th><th>Tipo</th><th>URI</th><th>Job Collegati</th><th>Stato</th><th>Ultima Verifica</th></tr></thead><tbody>${rep.repositories_summary
+        .map(
+          (r) => `<tr>
+          <td><strong>${esc(r.name)}</strong></td>
+          <td class="mono">${esc(r.repo_type.toUpperCase())}</td>
+          <td class="mono">${esc(r.uri)}</td>
+          <td class="mono">${r.jobs_count}</td>
+          <td><span class="status-pill ${r.status === "ready" ? "ok" : r.status === "error" ? "err" : ""}">${esc(r.status)}</span></td>
+          <td>${fmtDate(r.last_checked_at)}</td>
+        </tr>`
+        )
+        .join("")}</tbody></table></div>`;
+    }
+  }
+
+  function downloadBlob(filename, content, mime) {
+    const blob = new Blob([content], { type: mime });
+    const a = document.createElement("a");
+    a.href = URL.createObjectURL(blob);
+    a.download = filename;
+    document.body.appendChild(a);
+    a.click();
+    a.remove();
+    URL.revokeObjectURL(a.href);
+  }
+
+  document.getElementById("report-days-select")?.addEventListener("change", loadReports);
+  document.getElementById("report-json-btn")?.addEventListener("click", async () => {
+    if (!state.lastReport) await loadReports();
+    downloadBlob(
+      `lanterna-report-${state.lastReport.period_days}d.json`,
+      JSON.stringify(state.lastReport, null, 2),
+      "application/json"
+    );
+  });
+  document.getElementById("report-csv-btn")?.addEventListener("click", async () => {
+    if (!state.lastReport) await loadReports();
+    const rows = [
+      ["Job", "Nodo", "Primario", "Secondario", "Totale Run", "OK", "Errori", "Ultimo Esito", "Snapshot", "Ultima Esecuzione"],
+      ...state.lastReport.jobs_compliance.map((j) => [
+        j.job_name,
+        j.node_name,
+        j.repository_name,
+        j.secondary_repository_name,
+        j.total_runs,
+        j.success_runs,
+        j.failed_runs,
+        j.last_status,
+        j.last_snapshot_id || "",
+        j.last_run_at || "",
+      ]),
+    ];
+    const csv = rows.map((r) => r.map((v) => `"${String(v).replace(/"/g, '""')}"`).join(",")).join("\n");
+    downloadBlob(`lanterna-report-${state.lastReport.period_days}d.csv`, csv, "text/csv;charset=utf-8");
+  });
+  document.getElementById("report-print-btn")?.addEventListener("click", () => window.print());
 
   // ---- Notifications (SMTP & Traps) ----
   function syncNotificationBadges(cfg) {

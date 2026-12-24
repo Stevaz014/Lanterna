@@ -127,6 +127,8 @@ class BackupOrchestrator:
         staging_job_dir = self.settings.staging_dir / f"run_{run_id}"
         snapshot_id: str | None = None
         containers_count = 0
+        backup_paths: list[Path] = []
+        tags: list[str] = []
 
         try:
             job_tag = f"job:{job['name']}"
@@ -245,6 +247,67 @@ class BackupOrchestrator:
                 prune=job["prune_after"],
             )
             logs.append(f"[Retention] {ret_msg}")
+
+            # 8b. Secondary / Offsite repository copy (3-2-1)
+            sec_repo_id = job.get("secondary_repository_id")
+            if sec_repo_id:
+                sec_repo = self.db.get_repository(int(sec_repo_id))
+                if not sec_repo:
+                    raise RuntimeError(f"Repository secondario ID {sec_repo_id} non trovato.")
+                logs.append(f"[Copia Secondaria] Avvio replica verso '{sec_repo['name']}'...")
+                sec_init = self.restic_svc.init_or_verify(sec_repo)
+                self.db.update_repository_status(sec_repo["id"], "ready")
+                logs.append(f"[Copia Secondaria] {sec_init}")
+
+                if snapshot_id and self.restic_svc.can_direct_copy(repo, sec_repo):
+                    copy_msg = self.restic_svc.copy_snapshot(repo, sec_repo, snapshot_id)
+                    logs.append(f"[Copia Secondaria] {copy_msg}")
+                elif node_id:
+                    node = self.db.get_node(int(node_id))
+                    if not node:
+                        raise RuntimeError(f"Nodo remoto ID {node_id} non trovato.")
+                    token = self.restic_svc.vault.decrypt(node["token_enc"])
+                    sec_payload = {
+                        "repo_type": sec_repo["repo_type"],
+                        "uri": sec_repo["uri"],
+                        "s3_region": sec_repo.get("s3_region", ""),
+                        "s3_access_key": sec_repo.get("s3_access_key", ""),
+                        "s3_secret_key": self.restic_svc.vault.decrypt(sec_repo.get("s3_secret_key_enc", "")),
+                        "restic_password": self.restic_svc.vault.decrypt(sec_repo["restic_password_enc"]),
+                    }
+                    with httpx.Client(timeout=3600) as client:
+                        sec_resp = client.post(
+                            f"{node['url']}/backup",
+                            headers={"Authorization": f"Bearer {token}"},
+                            json={
+                                "job_name": job["name"],
+                                "selection_mode": job["selection_mode"],
+                                "targets": job["targets"],
+                                "consistency_mode": "hot",
+                                "pre_hook_cmd": "",
+                                "post_hook_cmd": "",
+                                "tags": tags,
+                                "repo": sec_payload,
+                            },
+                        )
+                    if sec_resp.status_code >= 400:
+                        raise RuntimeError(f"Copia secondaria su agent fallita: HTTP {sec_resp.status_code}")
+                    sec_snap = sec_resp.json().get("snapshot_id")
+                    logs.append(f"[Copia Secondaria] Snapshot {sec_snap or '—'} replicato su '{sec_repo['name']}'.")
+                else:
+                    sec_snap, sec_summary = self.restic_svc.backup(sec_repo, backup_paths, tags=tags)
+                    logs.append(f"[Copia Secondaria] {sec_summary} ({sec_snap or '—'})")
+
+                sec_ret_msg = self.restic_svc.apply_retention(
+                    sec_repo,
+                    job_tag=job_tag,
+                    keep_last=job["keep_last"],
+                    keep_daily=job["keep_daily"],
+                    keep_weekly=job["keep_weekly"],
+                    keep_monthly=job["keep_monthly"],
+                    prune=job["prune_after"],
+                )
+                logs.append(f"[Copia Secondaria][Retention] {sec_ret_msg}")
 
             logs.append("[Lanterna] Job completato con successo.")
             duration = time.monotonic() - started

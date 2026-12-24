@@ -8,7 +8,7 @@
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
   <link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Sans:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500&display=swap" rel="stylesheet" />
-  <link rel="stylesheet" href="/static/styles.css?v=0.4.1" />
+  <link rel="stylesheet" href="/static/styles.css?v=0.5.0" />
 </head>
 <body>
   <!-- Login Screen -->
@@ -44,7 +44,7 @@
         <img src="/static/logo.png" alt="Lanterna" width="30" height="30" />
         <div>
           <strong>Lanterna</strong>
-          <span id="app-version" class="mono">v0.4.1</span>
+          <span id="app-version" class="mono">v0.5.0</span>
         </div>
       </div>
 
@@ -58,6 +58,10 @@
           <button type="button" class="nav-item" data-view="runs" data-crumb="Monitoraggio / Attività &amp; Log">
             <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><polyline points="4 17 10 11 4 5"/><line x1="12" y1="19" x2="20" y2="19"/></svg>
             <span>Attività &amp; Log</span>
+          </button>
+          <button type="button" class="nav-item" data-view="reports" data-crumb="Monitoraggio / Reportistica">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><line x1="18" y1="20" x2="18" y2="10"/><line x1="12" y1="20" x2="12" y2="4"/><line x1="6" y1="20" x2="6" y2="14"/></svg>
+            <span>Reportistica</span>
           </button>
         </div>
 
@@ -264,6 +268,59 @@
           <div id="runs-table" class="panel"></div>
         </section>
 
+        <!-- VIEW 6B: REPORTS & COMPLIANCE -->
+        <section id="view-reports" class="view" hidden>
+          <header class="view-header">
+            <div>
+              <h2>Reportistica &amp; Conformità Backup</h2>
+              <p class="muted">Analisi SLA per job, nodi e repository con esportazione CSV, JSON e stampa PDF.</p>
+            </div>
+            <div class="inline-controls">
+              <select id="report-days-select" class="input" style="width: 150px;">
+                <option value="7">Ultimi 7 giorni</option>
+                <option value="30" selected>Ultimi 30 giorni</option>
+                <option value="90">Ultimi 90 giorni</option>
+              </select>
+              <button type="button" id="report-csv-btn" class="btn btn-outline">Esporta CSV</button>
+              <button type="button" id="report-json-btn" class="btn btn-outline">Esporta JSON</button>
+              <button type="button" id="report-print-btn" class="btn btn-primary">Stampa / PDF</button>
+            </div>
+          </header>
+
+          <div class="kpi-strip" style="margin-bottom: 1rem;">
+            <div class="kpi-cell">
+              <span class="kpi-label">Esecuzioni nel Periodo</span>
+              <strong id="report-total" class="mono">0</strong>
+              <span id="report-period-lbl" class="muted">Ultimi 30 giorni</span>
+            </div>
+            <div class="kpi-cell">
+              <span class="kpi-label">Tasso di Successo</span>
+              <strong id="report-rate" class="mono">0%</strong>
+              <span id="report-ok-lbl" class="muted">0 completati</span>
+            </div>
+            <div class="kpi-cell">
+              <span class="kpi-label">Backup Falliti</span>
+              <strong id="report-fail" class="mono">0</strong>
+              <span class="muted">Da verificare</span>
+            </div>
+            <div class="kpi-cell">
+              <span class="kpi-label">Durata Media</span>
+              <strong id="report-avg-dur" class="mono">0s</strong>
+              <span class="muted">Tempo medio per job</span>
+            </div>
+          </div>
+
+          <div class="panel" style="margin-bottom: 1rem;">
+            <div class="panel-head"><h3>Conformità Policy per Job</h3></div>
+            <div id="reports-compliance-table"></div>
+          </div>
+
+          <div class="panel">
+            <div class="panel-head"><h3>Stato Storage Repository</h3></div>
+            <div id="reports-repos-table"></div>
+          </div>
+        </section>
+
         <!-- VIEW 7: NOTIFICATIONS -->
         <section id="view-notifications" class="view" hidden>
           <header class="view-header">
@@ -421,7 +478,7 @@
   <!-- MODAL: CREATE REPOSITORY -->
   <div id="repo-modal" class="modal-backdrop" hidden>
     <div class="modal">
-      <div class="modal-head"><h3>Nuovo Storage Repository</h3><button type="button" class="close-modal" data-close="repo-modal">&times;</button></div>
+      <div class="modal-head"><h3 id="repo-modal-title">Nuovo Storage Repository</h3><button type="button" class="close-modal" data-close="repo-modal">&times;</button></div>
       <form id="repo-form">
         <div class="form-grid-2">
           <div class="field"><label for="repo-name">Nome Repository *</label><input type="text" id="repo-name" required placeholder="Es. NAS Locale / S3 Offsite" /></div>
@@ -435,11 +492,19 @@
         <div id="s3-fields" hidden>
           <div class="form-grid-3">
             <div class="field"><label for="repo-s3-access">Access Key ID *</label><input type="text" id="repo-s3-access" /></div>
-            <div class="field"><label for="repo-s3-secret">Secret Access Key *</label><input type="password" id="repo-s3-secret" /></div>
+            <div class="field">
+              <label for="repo-s3-secret">Secret Access Key <span id="repo-s3-secret-req">*</span></label>
+              <input type="password" id="repo-s3-secret" />
+              <small id="repo-s3-secret-hint" class="muted"></small>
+            </div>
             <div class="field"><label for="repo-s3-region">Regione (opz.)</label><input type="text" id="repo-s3-region" /></div>
           </div>
         </div>
-        <div class="field"><label for="repo-pass">Password di cifratura Restic (AES-256) *</label><input type="password" id="repo-pass" required minlength="6" /></div>
+        <div class="field">
+          <label for="repo-pass">Password di cifratura Restic (AES-256) <span id="repo-pass-req">*</span></label>
+          <input type="password" id="repo-pass" required minlength="6" />
+          <small id="repo-pass-hint" class="muted"></small>
+        </div>
         <label class="checkbox-row"><input type="checkbox" id="repo-auto-init" checked /><span>Inizializza subito il repository Restic o verifica la connessione</span></label>
         <div class="modal-actions">
           <button type="button" class="btn btn-outline" data-close="repo-modal">Annulla</button>
@@ -455,9 +520,10 @@
       <div class="modal-head"><h3 id="job-modal-title">Nuovo Backup Job</h3><button type="button" class="close-modal" data-close="job-modal">&times;</button></div>
       <form id="job-form">
         <input type="hidden" id="job-id" />
-        <div class="form-grid-2">
+        <div class="form-grid-3">
           <div class="field"><label for="job-name">Nome Job *</label><input type="text" id="job-name" required placeholder="Es. Backup Notturno Infrastruttura" /></div>
-          <div class="field"><label for="job-repo">Repository Destinazione *</label><select id="job-repo" required></select></div>
+          <div class="field"><label for="job-repo">Repository Primario *</label><select id="job-repo" required></select></div>
+          <div class="field"><label for="job-secondary-repo">Copia Secondaria (3-2-1, opz.)</label><select id="job-secondary-repo"><option value="">Nessuna copia secondaria</option></select></div>
         </div>
         <div class="form-grid-3">
           <div class="field"><label for="job-node">Nodo Target *</label><select id="job-node"><option value="">Nodo Locale (questo server)</option></select></div>
@@ -470,7 +536,15 @@
           <div class="field"><label for="job-cron">Espressione Cron (5 campi) *</label><input type="text" id="job-cron" class="mono" required value="0 2 * * *" /></div>
         </div>
         <div class="retention-box">
-          <span class="eyebrow">Retention Policy (GFS + Prune)</span>
+          <div class="inline-controls" style="justify-content:space-between;margin-bottom:0.5rem;">
+            <span class="eyebrow" style="margin:0;">Retention Policy (GFS + Prune)</span>
+            <select id="job-retention-preset" class="input" style="width:220px;">
+              <option value="custom">Preset: Personalizzato</option>
+              <option value="minimal">Minimale (3 ultimi)</option>
+              <option value="standard">Standard (7d / 4w / 6m)</option>
+              <option value="long">Lunga Conservazione (14d / 8w / 12m)</option>
+            </select>
+          </div>
           <div class="form-grid-4">
             <div class="field"><label for="job-keep-last">Ultimi</label><input type="number" id="job-keep-last" min="0" value="7" /></div>
             <div class="field"><label for="job-keep-daily">Giornalieri</label><input type="number" id="job-keep-daily" min="0" value="7" /></div>
@@ -545,6 +619,6 @@
     </div>
   </div>
 
-  <script src="/static/app.js?v=0.4.1" defer></script>
+  <script src="/static/app.js?v=0.5.0" defer></script>
 </body>
 </html>
