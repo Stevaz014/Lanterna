@@ -92,6 +92,17 @@ class NotificationSettingsPayload(BaseModel):
     zabbix_item_key: str = "lanterna.backup.status"
     zabbix_notify_on: str = Field(default="always", pattern="^(always|failure|success)$")
 
+    discord_enabled: bool = False
+    discord_webhook: str = ""
+    clear_discord_webhook: bool = False
+    discord_notify_on: str = Field(default="always", pattern="^(always|failure|success)$")
+
+    telegram_enabled: bool = False
+    telegram_bot_token: str = ""
+    clear_telegram_bot_token: bool = False
+    telegram_chat_id: str = ""
+    telegram_notify_on: str = Field(default="always", pattern="^(always|failure|success)$")
+
 
 def create_app(custom_settings: Settings | None = None) -> FastAPI:
     settings = custom_settings or get_settings()
@@ -140,6 +151,10 @@ def create_app(custom_settings: Settings | None = None) -> FastAPI:
         out = dict(cfg)
         enc = out.pop("smtp_password_enc", "")
         out["has_smtp_password"] = bool(enc)
+        discord_enc = out.pop("discord_webhook_enc", "")
+        out["has_discord_webhook"] = bool(discord_enc)
+        tg_enc = out.pop("telegram_bot_token_enc", "")
+        out["has_telegram_bot_token"] = bool(tg_enc)
         return out
 
     def _sanitize_node(n: dict[str, Any]) -> dict[str, Any]:
@@ -519,6 +534,24 @@ def create_app(custom_settings: Settings | None = None) -> FastAPI:
             data["smtp_password_enc"] = vault.encrypt(raw_pass)
         else:
             data["smtp_password_enc"] = current.get("smtp_password_enc", "")
+
+        raw_discord = data.pop("discord_webhook", "").strip()
+        clear_discord = data.pop("clear_discord_webhook", False)
+        if clear_discord:
+            data["discord_webhook_enc"] = ""
+        elif raw_discord:
+            data["discord_webhook_enc"] = vault.encrypt(raw_discord)
+        else:
+            data["discord_webhook_enc"] = current.get("discord_webhook_enc", "")
+
+        raw_tg = data.pop("telegram_bot_token", "").strip()
+        clear_tg = data.pop("clear_telegram_bot_token", False)
+        if clear_tg:
+            data["telegram_bot_token_enc"] = ""
+        elif raw_tg:
+            data["telegram_bot_token_enc"] = vault.encrypt(raw_tg)
+        else:
+            data["telegram_bot_token_enc"] = current.get("telegram_bot_token_enc", "")
 
         saved = db.save_notification_settings(data)
         return _sanitize_notifications(saved)

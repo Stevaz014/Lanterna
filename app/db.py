@@ -123,6 +123,13 @@ class Database:
                     zabbix_target_host TEXT NOT NULL DEFAULT 'lanterna',
                     zabbix_item_key TEXT NOT NULL DEFAULT 'lanterna.backup.status',
                     zabbix_notify_on TEXT NOT NULL DEFAULT 'always',
+                    discord_enabled INTEGER NOT NULL DEFAULT 0,
+                    discord_webhook_enc TEXT NOT NULL DEFAULT '',
+                    discord_notify_on TEXT NOT NULL DEFAULT 'always',
+                    telegram_enabled INTEGER NOT NULL DEFAULT 0,
+                    telegram_bot_token_enc TEXT NOT NULL DEFAULT '',
+                    telegram_chat_id TEXT NOT NULL DEFAULT '',
+                    telegram_notify_on TEXT NOT NULL DEFAULT 'always',
                     updated_at TEXT NOT NULL
                 );
                 """
@@ -137,6 +144,19 @@ class Database:
             cols = {r[1] for r in conn.execute("PRAGMA table_info(jobs)").fetchall()}
             if "node_id" not in cols:
                 conn.execute("ALTER TABLE jobs ADD COLUMN node_id INTEGER REFERENCES nodes(id) ON DELETE SET NULL")
+
+            notif_cols = {r[1] for r in conn.execute("PRAGMA table_info(notification_settings)").fetchall()}
+            for col_name, col_def in (
+                ("discord_enabled", "INTEGER NOT NULL DEFAULT 0"),
+                ("discord_webhook_enc", "TEXT NOT NULL DEFAULT ''"),
+                ("discord_notify_on", "TEXT NOT NULL DEFAULT 'always'"),
+                ("telegram_enabled", "INTEGER NOT NULL DEFAULT 0"),
+                ("telegram_bot_token_enc", "TEXT NOT NULL DEFAULT ''"),
+                ("telegram_chat_id", "TEXT NOT NULL DEFAULT ''"),
+                ("telegram_notify_on", "TEXT NOT NULL DEFAULT 'always'"),
+            ):
+                if col_name not in notif_cols:
+                    conn.execute(f"ALTER TABLE notification_settings ADD COLUMN {col_name} {col_def}")
 
     # ---- Repositories ----
     def list_repositories(self) -> list[dict[str, Any]]:
@@ -377,6 +397,8 @@ class Database:
             d["smtp_enabled"] = bool(d["smtp_enabled"])
             d["snmp_enabled"] = bool(d["snmp_enabled"])
             d["zabbix_enabled"] = bool(d["zabbix_enabled"])
+            d["discord_enabled"] = bool(d.get("discord_enabled"))
+            d["telegram_enabled"] = bool(d.get("telegram_enabled"))
             return d
 
     def save_notification_settings(self, data: dict[str, Any]) -> dict[str, Any]:
@@ -406,6 +428,13 @@ class Database:
                     zabbix_target_host = ?,
                     zabbix_item_key = ?,
                     zabbix_notify_on = ?,
+                    discord_enabled = ?,
+                    discord_webhook_enc = ?,
+                    discord_notify_on = ?,
+                    telegram_enabled = ?,
+                    telegram_bot_token_enc = ?,
+                    telegram_chat_id = ?,
+                    telegram_notify_on = ?,
                     updated_at = ?
                 WHERE id = 1
                 """,
@@ -431,6 +460,13 @@ class Database:
                     (data.get("zabbix_target_host") or "lanterna").strip(),
                     (data.get("zabbix_item_key") or "lanterna.backup.status").strip(),
                     (data.get("zabbix_notify_on") or "always").strip().lower(),
+                    1 if data.get("discord_enabled") else 0,
+                    data.get("discord_webhook_enc", ""),
+                    (data.get("discord_notify_on") or "always").strip().lower(),
+                    1 if data.get("telegram_enabled") else 0,
+                    data.get("telegram_bot_token_enc", ""),
+                    (data.get("telegram_chat_id") or "").strip(),
+                    (data.get("telegram_notify_on") or "always").strip().lower(),
                     now,
                 ),
             )

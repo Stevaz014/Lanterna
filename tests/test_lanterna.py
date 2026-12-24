@@ -366,3 +366,54 @@ def test_restic_stale_lock_auto_unlock_and_endpoint(tmp_path: Path, monkeypatch)
         assert repo_res.status_code == 201
         repo_id = repo_res.json()["id"]
         assert client.post(f"/api/repositories/{repo_id + 999}/unlock", headers=headers).status_code == 404
+
+
+def test_discord_and_telegram_notifications(tmp_path: Path, monkeypatch) -> None:
+    import httpx
+
+    sent_requests: list[tuple[str, dict]] = []
+
+    class DummyResp:
+        status_code = 200
+        text = "ok"
+
+    def fake_post(self, url, json=None, **kwargs):
+        sent_requests.append((str(url), json or {}))
+        return DummyResp()
+
+    monkeypatch.setattr(httpx.Client, "post", fake_post)
+
+    app = create_app(_make_settings(tmp_path, auth_mode="forward_auth"))
+    headers = {"X-authentik-username": "stefano"}
+    with TestClient(app) as client:
+        put_res = client.put(
+            "/api/notifications",
+            headers=headers,
+            json={
+                "discord_enabled": True,
+                "discord_webhook": "https://discord.com/api/webhooks/123456/secret-token",
+                "discord_notify_on": "always",
+                "telegram_enabled": True,
+                "telegram_bot_token": "123456:ABC-DEF-secret",
+                "telegram_chat_id": "-100998877",
+                "telegram_notify_on": "failure",
+            },
+        )
+        assert put_res.status_code == 200
+        body = put_res.json()
+        assert body["discord_enabled"] is True
+        assert body["has_discord_webhook"] is True
+        assert "discord_webhook_enc" not in body
+        assert body["telegram_enabled"] is True
+        assert body["has_telegram_bot_token"] is True
+        assert body["telegram_chat_id"] == "-100998877"
+        assert "telegram_bot_token_enc" not in body
+
+        assert client.post("/api/notifications/test/discord", headers=headers).status_code == 200
+        assert client.post("/api/notifications/test/telegram", headers=headers).status_code == 200
+
+    assert len(sent_requests) == 2
+    assert sent_requests[0][0] == "https://discord.com/api/webhooks/123456/secret-token"
+    assert "embeds" in sent_requests[0][1]
+    assert sent_requests[1][0] == "https://api.telegram.org/bot123456:ABC-DEF-secret/sendMessage"
+    assert sent_requests[1][1]["chat_id"] == "-100998877"

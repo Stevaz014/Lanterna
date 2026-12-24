@@ -8,7 +8,7 @@
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
   <link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Sans:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500&display=swap" rel="stylesheet" />
-  <link rel="stylesheet" href="/static/styles.css?v=0.3.2" />
+  <link rel="stylesheet" href="/static/styles.css?v=0.4.0" />
 </head>
 <body>
   <!-- Login Screen -->
@@ -44,7 +44,7 @@
         <img src="/static/logo.png" alt="Lanterna" width="30" height="30" />
         <div>
           <strong>Lanterna</strong>
-          <span id="app-version" class="mono">v0.3.2</span>
+          <span id="app-version" class="mono">v0.4.0</span>
         </div>
       </div>
 
@@ -354,6 +354,64 @@
                 </div>
               </div>
             </div>
+
+            <div class="panel">
+              <div class="panel-head">
+                <div style="display:flex;align-items:center;gap:0.6rem;">
+                  <h3>Discord Webhook</h3>
+                  <span id="badge-discord" class="status-pill">Disattivo</span>
+                </div>
+                <button type="button" class="btn btn-sm btn-outline" data-test-channel="discord">Invia Messaggio di Test</button>
+              </div>
+              <div class="panel-body">
+                <label class="checkbox-row" style="margin-bottom:0.85rem;">
+                  <input type="checkbox" id="notif-discord-enabled" />
+                  <span>Abilita notifiche verso canale Discord (Embed)</span>
+                </label>
+                <div class="form-grid-2">
+                  <div class="field">
+                    <label for="notif-discord-webhook">Webhook URL</label>
+                    <input type="password" id="notif-discord-webhook" placeholder="Lascia vuoto per mantenere il webhook salvato" />
+                    <small id="notif-discord-hint" class="muted"></small>
+                  </div>
+                  <div class="field">
+                    <label for="notif-discord-on">Condizione invio</label>
+                    <select id="notif-discord-on"><option value="always">Sempre (successo ed errore)</option><option value="failure">Solo in caso di errore</option><option value="success">Solo in caso di successo</option></select>
+                  </div>
+                </div>
+              </div>
+            </div>
+
+            <div class="panel">
+              <div class="panel-head">
+                <div style="display:flex;align-items:center;gap:0.6rem;">
+                  <h3>Telegram Bot</h3>
+                  <span id="badge-telegram" class="status-pill">Disattivo</span>
+                </div>
+                <button type="button" class="btn btn-sm btn-outline" data-test-channel="telegram">Invia Messaggio di Test</button>
+              </div>
+              <div class="panel-body">
+                <label class="checkbox-row" style="margin-bottom:0.85rem;">
+                  <input type="checkbox" id="notif-telegram-enabled" />
+                  <span>Abilita notifiche via Telegram Bot API</span>
+                </label>
+                <div class="form-grid-3">
+                  <div class="field">
+                    <label for="notif-telegram-token">Bot Token</label>
+                    <input type="password" id="notif-telegram-token" placeholder="Lascia vuoto per mantenere il token salvato" />
+                    <small id="notif-telegram-hint" class="muted"></small>
+                  </div>
+                  <div class="field">
+                    <label for="notif-telegram-chat-id">Chat ID</label>
+                    <input type="text" id="notif-telegram-chat-id" class="mono" placeholder="Es. 123456789 o -100..." />
+                  </div>
+                  <div class="field">
+                    <label for="notif-telegram-on">Condizione invio</label>
+                    <select id="notif-telegram-on"><option value="always">Sempre (successo ed errore)</option><option value="failure">Solo in caso di errore</option><option value="success">Solo in caso di successo</option></select>
+                  </div>
+                </div>
+              </div>
+            </div>
           </form>
         </section>
       </main>
@@ -487,6 +545,6 @@
     </div>
   </div>
 
-  <script src="/static/app.js?v=0.3.2" defer></script>
+  <script src="/static/app.js?v=0.4.0" defer></script>
 </body>
 </html>

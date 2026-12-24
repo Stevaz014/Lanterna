@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import html
 import json
 import smtplib
 import socket
@@ -8,6 +9,8 @@ import time
 from dataclasses import dataclass
 from email.message import EmailMessage
 from typing import Any
+
+import httpx
 
 from app.crypto import SecretVault
 from app.db import Database
@@ -313,6 +316,83 @@ class NotificationService:
         except Exception as exc:
             raise NotificationError(f"Invio Zabbix Trapper fallito: {exc}") from exc
 
+    def send_discord(self, cfg: dict[str, Any], event: JobNotificationEvent) -> None:
+        webhook_enc = cfg.get("discord_webhook_enc", "")
+        webhook_url = self.vault.decrypt(webhook_enc).strip() if webhook_enc else ""
+        if not webhook_url:
+            raise NotificationError("URL Webhook Discord mancante.")
+        if not webhook_url.startswith(("http://", "https://")):
+            raise NotificationError("URL Webhook Discord non valido.")
+
+        is_ok = event.status == "success"
+        payload = {
+            "username": "Lanterna Backup",
+            "embeds": [
+                {
+                    "title": f"{'✅ Backup OK' if is_ok else '❌ Backup FALLITO'}: {event.job_name}",
+                    "description": event.summary[:1800],
+                    "color": 0x16A34A if is_ok else 0xDC2626,
+                    "fields": [
+                        {"name": "Repository", "value": event.repository_name, "inline": True},
+                        {"name": "Trigger", "value": event.trigger_type, "inline": True},
+                        {"name": "Durata", "value": f"{event.duration_sec:.2f}s", "inline": True},
+                        {"name": "Snapshot", "value": f"`{event.snapshot_id or '—'}`", "inline": True},
+                        {"name": "Container", "value": str(event.containers_count), "inline": True},
+                    ],
+                }
+            ],
+        }
+        try:
+            with httpx.Client(timeout=10) as client:
+                resp = client.post(webhook_url, json=payload)
+                if resp.status_code >= 400:
+                    raise NotificationError(f"Discord HTTP {resp.status_code}: {resp.text[:300]}")
+        except NotificationError:
+            raise
+        except Exception as exc:
+            raise NotificationError(f"Invio Discord fallito: {exc}") from exc
+
+    def send_telegram(self, cfg: dict[str, Any], event: JobNotificationEvent) -> None:
+        token_enc = cfg.get("telegram_bot_token_enc", "")
+        bot_token = self.vault.decrypt(token_enc).strip() if token_enc else ""
+        chat_id = (cfg.get("telegram_chat_id") or "").strip()
+        if not bot_token or not chat_id:
+            raise NotificationError("Bot Token o Chat ID Telegram mancanti.")
+
+        is_ok = event.status == "success"
+        icon = "✅" if is_ok else "❌"
+        status_label = "COMPLETATO" if is_ok else "FALLITO"
+        lines = [
+            f"<b>{icon} Lanterna — Backup {status_label}</b>",
+            f"<b>Job:</b> {html.escape(event.job_name)}",
+            f"<b>Repository:</b> {html.escape(event.repository_name)}",
+            f"<b>Trigger:</b> {html.escape(event.trigger_type)} | <b>Durata:</b> {event.duration_sec:.2f}s",
+            f"<b>Snapshot:</b> <code>{html.escape(event.snapshot_id or '—')}</code> | <b>Container:</b> {event.containers_count}",
+            f"<b>Dettaglio:</b> {html.escape(event.summary)}",
+        ]
+        if not is_ok and event.log_tail:
+            tail = html.escape(event.log_tail[-900:])
+            lines.append(f"<pre>{tail}</pre>")
+
+        api_url = f"https://api.telegram.org/bot{bot_token}/sendMessage"
+        try:
+            with httpx.Client(timeout=10) as client:
+                resp = client.post(
+                    api_url,
+                    json={
+                        "chat_id": chat_id,
+                        "text": "\n".join(lines),
+                        "parse_mode": "HTML",
+                        "disable_web_page_preview": True,
+                    },
+                )
+                if resp.status_code >= 400:
+                    raise NotificationError(f"Telegram HTTP {resp.status_code}: {resp.text[:300]}")
+        except NotificationError:
+            raise
+        except Exception as exc:
+            raise NotificationError(f"Invio Telegram fallito: {exc}") from exc
+
     def notify_job_result(self, event: JobNotificationEvent) -> list[str]:
         cfg = self.db.get_notification_settings()
         notes: list[str] = []
@@ -341,6 +421,20 @@ class NotificationService:
             except Exception as exc:
                 notes.append(f"[Notifiche][ERRORE] {exc}")
 
+        if cfg.get("discord_enabled") and should_notify(cfg.get("discord_notify_on", "always"), event.status):
+            try:
+                self.send_discord(cfg, event)
+                notes.append("[Notifiche] Messaggio Discord Webhook inviato.")
+            except Exception as exc:
+                notes.append(f"[Notifiche][ERRORE] {exc}")
+
+        if cfg.get("telegram_enabled") and should_notify(cfg.get("telegram_notify_on", "always"), event.status):
+            try:
+                self.send_telegram(cfg, event)
+                notes.append(f"[Notifiche] Messaggio Telegram inviato a chat {cfg.get('telegram_chat_id')}.")
+            except Exception as exc:
+                notes.append(f"[Notifiche][ERRORE] {exc}")
+
         return notes
 
     def send_test(self, channel: str) -> str:
@@ -366,4 +460,10 @@ class NotificationService:
         if ch == "zabbix":
             self.send_zabbix_trap(cfg, test_event)
             return f"Zabbix Trap di test inviato a {cfg.get('zabbix_host')}:{cfg.get('zabbix_port')}."
+        if ch == "discord":
+            self.send_discord(cfg, test_event)
+            return "Messaggio di test inviato su Discord Webhook."
+        if ch == "telegram":
+            self.send_telegram(cfg, test_event)
+            return f"Messaggio di test Telegram inviato a chat {cfg.get('telegram_chat_id')}."
         raise NotificationError(f"Canale notifica sconosciuto: {channel}")

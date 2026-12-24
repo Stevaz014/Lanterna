@@ -840,6 +840,8 @@
       ["badge-smtp", Boolean(cfg.smtp_enabled)],
       ["badge-snmp", Boolean(cfg.snmp_enabled)],
       ["badge-zabbix", Boolean(cfg.zabbix_enabled)],
+      ["badge-discord", Boolean(cfg.discord_enabled)],
+      ["badge-telegram", Boolean(cfg.telegram_enabled)],
     ];
     map.forEach(([id, on]) => {
       const el = document.getElementById(id);
@@ -878,6 +880,21 @@
     document.getElementById("notif-zabbix-target").value = cfg.zabbix_target_host || "lanterna";
     document.getElementById("notif-zabbix-key").value = cfg.zabbix_item_key || "lanterna.backup.status";
     document.getElementById("notif-zabbix-on").value = cfg.zabbix_notify_on || "always";
+
+    document.getElementById("notif-discord-enabled").checked = Boolean(cfg.discord_enabled);
+    document.getElementById("notif-discord-webhook").value = "";
+    document.getElementById("notif-discord-hint").textContent = cfg.has_discord_webhook
+      ? "Webhook salvato cifrato (lascia vuoto per mantenerlo)."
+      : "Nessun webhook Discord salvato.";
+    document.getElementById("notif-discord-on").value = cfg.discord_notify_on || "always";
+
+    document.getElementById("notif-telegram-enabled").checked = Boolean(cfg.telegram_enabled);
+    document.getElementById("notif-telegram-token").value = "";
+    document.getElementById("notif-telegram-hint").textContent = cfg.has_telegram_bot_token
+      ? "Bot Token salvato cifrato (lascia vuoto per mantenerlo)."
+      : "Nessun Bot Token salvato.";
+    document.getElementById("notif-telegram-chat-id").value = cfg.telegram_chat_id || "";
+    document.getElementById("notif-telegram-on").value = cfg.telegram_notify_on || "always";
   }
 
   function collectNotificationPayload() {
@@ -903,6 +920,13 @@
       zabbix_target_host: document.getElementById("notif-zabbix-target").value.trim() || "lanterna",
       zabbix_item_key: document.getElementById("notif-zabbix-key").value.trim() || "lanterna.backup.status",
       zabbix_notify_on: document.getElementById("notif-zabbix-on").value,
+      discord_enabled: document.getElementById("notif-discord-enabled").checked,
+      discord_webhook: document.getElementById("notif-discord-webhook").value.trim(),
+      discord_notify_on: document.getElementById("notif-discord-on").value,
+      telegram_enabled: document.getElementById("notif-telegram-enabled").checked,
+      telegram_bot_token: document.getElementById("notif-telegram-token").value.trim(),
+      telegram_chat_id: document.getElementById("notif-telegram-chat-id").value.trim(),
+      telegram_notify_on: document.getElementById("notif-telegram-on").value,
     };
   }
 
